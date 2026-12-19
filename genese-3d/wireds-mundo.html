@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Wireds Mundo // cubos infinitos com relatorios de entropia</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  #app { max-width: 1200px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 16px; color: #7dd3fc; letter-spacing: 1px; }
+  .panel { background: rgba(10,16,30,0.9); border: 1px solid rgba(148,163,184,0.25); border-radius: 10px; padding: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button {
+    background: rgba(30,41,59,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.35);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: rgba(51,65,85,0.95); }
+  button.active { background: #0284c7; border-color: #38bdf8; }
+  .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
+  .help { font-size: 11px; color: #94a3b8; }
+  #log div { margin-bottom: 3px; font-size: 11px; }
+  .ok { color: #4ade80; }
+  .bad { color: #fb923c; }
+  input[type="number"] { width: 70px; background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>WIREDS MUNDO // cubos infinitos com saida segura por relatorio de entropia</h1>
+  <div class="panel row">
+    <button id="btnPlay">Iniciar idle</button>
+    <button data-speed="1" class="active">1x</button>
+    <button data-speed="2">2x</button>
+    <button data-speed="4">4x</button>
+    <button id="btnReport">Gerar relatorio agora</button>
+    <button id="btnReset">Reset mundo</button>
+    <span class="help">Limites: cubos <input type="number" id="cfgCubes" value="6" min="1" /> itens/mem <input type="number" id="cfgMem" value="200" min="20" />KB</span>
+  </div>
+  <div class="maps">
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">FRAME A // CUBO ATUAL 10x10x10 — NPCs DENTRO do cubo,ocupando espacos de objetos 3D</div>
+      <canvas id="cvA" width="640" height="480"></canvas>
+    </div>
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">FRAME B // PROXIMO CUBO — inedit e vazio, sera preenchido pelo que foi organizado</div>
+      <canvas id="cvB" width="640" height="480"></canvas>
+    </div>
+  </div>
+  <div class="panel help" id="status"></div>
+  <div class="panel" id="log"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const N = 10;
+  const CUBE_FULL = 36;
+  const TRANSFER_MAX = 12;
+  const MOVE_BUDGET = 20;
+  const COMBOS_NEEDED = 3;
+  const NEAR_CLIP = 0.25;
+  const WIRED_CODES = ["B1","C2","D3","F4","G5","H6","J7","K8","L9","M10","N11","P12","Q13","R14","S15","T16","V17","W18","X19","Y20","Z21","B22","C23","D24","F25","G26","H27","J28"];
+  const KINDS = ["ativar", "efeito", "condicao"];
+  const SHAPES = ["retangular", "quadrada", "losango"];
+  const NPC_COLORS = ["#38bdf8", "#4ade80", "#facc15"];
+
+  const $ = (id) => document.getElementById(id);
+  const cvA = $("cvA");
+  const cvB = $("cvB");
+  const ctxA = cvA.getContext("2d");
+  const ctxB = cvB.getContext("2d");
+
+  const config = { maxCubes: 6, maxMemoryKB: 200 };
+  let items = [];
+  let effects = [];
+  let npcs = [];
+  let logs = [];
+  let history = [];
+  let archive = [];
+  let occupancy = new Set();
+  let cooldown = {};
+  let running = false;
+  let speed = 1;
+  let simTime = 0;
+  let camYaw = 0.7;
+  let worldId = 1;
+  let cubeIndex = 0;
+  let nextItemId = 1;
+  let nextEffectId = 1;
+  let combos = 0;
+  let combosTotal = 0;
+  let effectsTotal = 0;
+  let totalItemsEver = 0;
+  let lastReport = null;
+  let seed = 1;
+
+  const key = (x, y, z) => `${x},${y},${z}`;
+  const wx = (x) => x - (N - 1) / 2;
+  const wy = (y) => y + 0.5;
+  const wz = (z) => z - (N - 1) / 2;
+
+  function pushLog(text) {
+    logs.unshift(text);
+    if (logs.length > 30) logs.pop();
+    $("log").innerHTML = logs.slice(0, 8).map((l) => `<div>${l}</div>`).join("");
+  }
+
+  function entropyOf(values) {
+    if (values.length === 0) return 0;
+    const counts = {};
+    for (const v of values) counts[v] = (counts[v] || 0) + 1;
+    let h = 0;
+    for (const k in counts) {
+      const p = counts[k] / values.length;
+      h -= p * Math.log2(p);
+    }
+    return h / Math.log2(3);
+  }
+
+  function memoryKB() {
+    return items.length * 0.4 + effects.length * 0.1 + cubeIndex * 2 + history.length * 0.5 + archive.length * 0.2;
+  }
+
+  function randomSpec() {
+    return {
+      kind: KINDS[Math.floor(Math.random() * KINDS.length)],
+      shape: SHAPES[Math.floor(Math.random() * SHAPES.length)],
+      color: `hsl(${Math.floor(Math.random() * 360)},70%,55%)`,
+      code: WIRED_CODES[Math.floor(Math.random() * WIRED_CODES.length)]
+    };
+  }
+
+  function randomCell() {
+    return {
+      x: Math.floor(Math.random() * N),
+      y: Math.floor(Math.random() * N),
+      z: Math.floor(Math.random() * N)
+    };
+  }
+
+  function randomEmptyCell() {
+    for (let t = 0; t < 60; t++) {
+      const c = randomCell();
+      if (!occupancy.has(key(c.x, c.y, c.z))) return c;
+    }
+    return null;
+  }
+
+  function placeItem(x, y, z, spec) {
+    if (occupancy.has(key(x, y, z))) return null;
+    const item = { id: nextItemId++, x, y, z, kind: spec.kind, shape: spec.shape, color: spec.color, code: spec.code, glow: 1, aligned: false };
+    items.push(item);
+    occupancy.add(key(x, y, z));
+    totalItemsEver++;
+    pushLog(`Item #${item.id} criado em [${x}][${z}][${y}] ${item.kind}/${item.code}.`);
+    checkAlignment(x, z);
+    return item;
+  }
+
+  function checkAlignment(x, z) {
+    const col = items.filter((it) => it.x === x && it.z === z);
+    const layers = new Set(col.map((it) => it.y));
+    const hasActivator = col.some((it) => it.kind === "ativar");
+    const hasEffect = col.some((it) => it.kind === "efeito");
+    if (layers.size < 3 || !hasActivator || !hasEffect) return;
+    const k = `${x},${z}`;
+    if (simTime < (cooldown[k] || 0)) return;
+    cooldown[k] = simTime + 5;
+    const eff = col.find((it) => it.kind === "efeito");
+    effects.push({ id: nextEffectId++, code: eff.code, color: eff.color, shape: eff.shape, x, z });
+    if (effects.length > 200) effects.shift();
+    effectsTotal++;
+    combos++;
+    combosTotal++;
+    col.forEach((it) => { it.aligned = true; });
+    pushLog(`ALINHAMENTO em [${x}][${z}] -> efeito E${nextEffectId - 1} (${eff.code}); funcoes combinadas: ${combos}/${COMBOS_NEEDED}.`);
+  }
+
+  function makeNPC(i) {
+    return {
+      id: i,
+      color: NPC_COLORS[i],
+      x: (Math.random() - 0.5) * 8,
+      y: Math.random() * N,
+      z: (Math.random() - 0.5) * 8,
+      target: null,
+      wait: Math.random(),
+      state: "criar",
+      moveBudget: MOVE_BUDGET
+    };
+  }
+
+  function nearestItem(npc) {
+    let best = null;
+    let bd = Infinity;
+    for (const it of items) {
+      const d = Math.hypot(wx(it.x) - npc.x, wy(it.y) - npc.y, wz(it.z) - npc.z);
+      if (d < bd) { bd = d; best = it; }
+    }
+    return best;
+  }
+
+  function doAction(npc) {
+    const c = npc.target;
+    if (npc.state === "criar") {
+      if (!occupancy.has(key(c.x, c.y, c.z))) {
+        placeItem(c.x, c.y, c.z, randomSpec());
+        npc.moveBudget--;
+      }
+      if (npc.moveBudget <= 0) {
+        npc.state = "limitado";
+        pushLog(`NPC #${npc.id} atingiu o limite de movimentacao: so pode mover itens ja gerados, sem criar novos.`);
+      }
+    } else {
+      const it = nearestItem(npc);
+      if (it && !occupancy.has(key(c.x, c.y, c.z))) {
+        occupancy.delete(key(it.x, it.y, it.z));
+        it.x = c.x;
+        it.y = c.y;
+        it.z = c.z;
+        occupancy.add(key(c.x, c.y, c.z));
+        pushLog(`NPC #${npc.id} moveu o item #${it.id} para [${c.x}][${c.z}][${c.y}] (modo limitado).`);
+        checkAlignment(c.x, c.z);
+      }
+    }
+  }
+
+  function updateNPCs(dt) {
+    for (const npc of npcs) {
+      if (npc.wait > 0) { npc.wait -= dt; continue; }
+      if (!npc.target) npc.target = randomCell();
+      const tx = wx(npc.target.x);
+      const ty = wy(npc.target.y);
+      const tz = wz(npc.target.z);
+      const dx = tx - npc.x;
+      const dy = ty - npc.y;
+      const dz = tz - npc.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 0.3) {
+        doAction(npc);
+        npc.target = null;
+        npc.wait = 0.3 + Math.random() * 0.5;
+      } else {
+        const step = Math.min(dist, 2.5 * dt);
+        npc.x += dx / dist * step;
+        npc.y += dy / dist * step;
+        npc.z += dz / dist * step;
+      }
+    }
+  }
+
+  function transitionCube() {
+    archive.push({ cube: cubeIndex, itens: items.length, efeitos: effectsTotal });
+    if (archive.length > 50) archive.shift();
+    const organized = items.filter((it) => it.aligned || it.kind === "efeito").slice(0, TRANSFER_MAX);
+    cubeIndex++;
+    items = [];
+    occupancy = new Set();
+    let carried = 0;
+    for (const it of organized) {
+      const cell = randomEmptyCell();
+      if (!cell) continue;
+      it.x = cell.x;
+      it.y = cell.y;
+      it.z = cell.z;
+      it.id = nextItemId++;
+      items.push(it);
+      occupancy.add(key(cell.x, cell.y, cell.z));
+      carried++;
+    }
+    for (const npc of npcs) {
+      npc.target = null;
+      npc.x = (Math.random() - 0.5) * 8;
+      npc.y = Math.random() * N;
+      npc.z = (Math.random() - 0.5) * 8;
+    }
+    pushLog(`Cubo ${cubeIndex} inedit e vazio criado; comeca a ser preenchido com ${carried} itens organizados do cubo anterior.`);
+  }
+
+  function txtSummary(r) {
+    return [
+      "RELATORIO DE ENTROPIA — WIREDS MUNDO",
+      `Mundo: ${r.world} | Gerado em: ${r.generatedAt}`,
+      `Cubos gerados: ${r.cubesGerados} | Itens totais: ${r.itensTotais} | Efeitos: ${r.efeitosTotais}`,
+      `Entropia de kinds: ${r.entropia.kinds.toFixed(3)} | Entropia de shapes: ${r.entropia.shapes.toFixed(3)}`,
+      `Memoria estimada: ${r.memoriaEstimadaKB.toFixed(1)} KB | Seed proximo mundo: ${r.seedProximoMundo}`,
+      ""
+    ].join("\n");
+  }
+
+  function saveFile(name, content) {
+    try {
+      const blob = new Blob([content], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      pushLog("Download indisponivel neste ambiente; relatorio mantido em memoria.");
+    }
+  }
+
+  function buildReport(auto) {
+    seed = (totalItemsEver * 31 + effectsTotal * 17 + history.length * 7 + 13) % 997;
+    const report = {
+      tipo: "relatorio_entropia_mundo",
+      world: worldId,
+      generatedAt: new Date().toISOString(),
+      cubesGerados: cubeIndex,
+      itensAtuais: items.length,
+      itensTotais: totalItemsEver,
+      efeitosTotais: effectsTotal,
+      combinacoesTotais: combosTotal,
+      entropia: {
+        kinds: entropyOf(items.map((i) => i.kind)),
+        shapes: entropyOf(items.map((i) => i.shape))
+      },
+      memoriaEstimadaKB: memoryKB(),
+      seedProximoMundo: seed,
+      automatico: auto
+    };
+    lastReport = report;
+    history.push({ world: worldId, cubes: cubeIndex, itens: totalItemsEver, efeitos: effectsTotal, entropia: report.entropia });
+    if (history.length > 30) history.shift();
+    saveFile(`relatorio-mundo-${worldId}.json`, JSON.stringify(report, null, 2));
+    saveFile(`relatorio-mundo-${worldId}.txt`, txtSummary(report));
+    pushLog(`Relatorio de entropia do mundo #${worldId} gerado (${auto ? "automatico" : "manual"}) em .json e .txt.`);
+    return report;
+  }
+
+  function newWorld() {
+    worldId++;
+    items = [];
+    effects = [];
+    occupancy = new Set();
+    cooldown = {};
+    cubeIndex = 0;
+    combos = 0;
+    npcs = [0, 1, 2].map(makeNPC);
+    pushLog(`Novo mundo #${worldId} iniciado com base nos resultados anteriores (seed ${seed}). Memoria liberada.`);
+  }
+
+  function update(dt) {
+    if (!running) return;
+    const sdt = dt * speed;
+    simTime += sdt;
+    camYaw += sdt * 0.05;
+    for (const it of items) it.glow = Math.max(0, it.glow - sdt);
+    updateNPCs(sdt);
+
+    if (combos >= COMBOS_NEEDED) {
+      combos = 0;
+      for (const npc of npcs) {
+        npc.state = "criar";
+        npc.moveBudget = MOVE_BUDGET;
+      }
+      pushLog("Combinacao minima de funcoes atingida: NPCs liberados para criar novos itens.");
+    }
+
+    if (items.length >= CUBE_FULL) transitionCube();
+
+    if (cubeIndex >= config.maxCubes || memoryKB() >= config.maxMemoryKB) {
+      buildReport(true);
+      newWorld();
+    }
+  }
+
+  function makeBasis() {
+    const pitch = 0.6;
+    const dist = 20;
+    const sx = Math.sin(camYaw) * Math.cos(pitch);
+    const sy = Math.sin(pitch);
+    const sz = Math.cos(camYaw) * Math.cos(pitch);
+    const pos = { x: sx * dist, y: 5 + sy * dist, z: sz * dist };
+    const target = { x: 0, y: 4, z: 0 };
+    const fx = target.x - pos.x;
+    const fy = target.y - pos.y;
+    const fz = target.z - pos.z;
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    const forward = { x: fx / fl, y: fy / fl, z: fz / fl };
+    const rx = -forward.z;
+    const rz = forward.x;
+    const rl = Math.hypot(rx, rz) || 1;
+    const right = { x: rx / rl, y: 0, z: rz / rl };
+    const up = {
+      x: right.y * forward.z - right.z * forward.y,
+      y: right.z * forward.x - right.x * forward.z,
+      z: right.x * forward.y - right.y * forward.x
+    };
+    return { pos, right, up, forward };
+  }
+
+  function toCam(p, basis) {
+    const dx = p.x - basis.pos.x;
+    const dy = p.y - basis.pos.y;
+    const dz = p.z - basis.pos.z;
+    return {
+      x: dx * basis.right.x + dy * basis.right.y + dz * basis.right.z,
+      y: dx * basis.up.x + dy * basis.up.y + dz * basis.up.z,
+      z: dx * basis.forward.x + dy * basis.forward.y + dz * basis.forward.z
+    };
+  }
+
+  function project(W, H, p, basis) {
+    const cp = toCam(p, basis);
+    if (cp.z <= NEAR_CLIP) return null;
+    const fov = Math.min(W, H) * 0.85;
+    return { x: W * 0.5 + (cp.x / cp.z) * fov, y: H * 0.5 - (cp.y / cp.z) * fov, z: cp.z };
+  }
+
+  function drawLine(ctx, W, H, a, b, basis, stroke, width) {
+    const pa = toCam(a, basis);
+    const pb = toCam(b, basis);
+    if (pa.z < NEAR_CLIP || pb.z < NEAR_CLIP) return;
+    const fov = Math.min(W, H) * 0.85;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width || 1;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5 + (pa.x / pa.z) * fov, H * 0.5 - (pa.y / pa.z) * fov);
+    ctx.lineTo(W * 0.5 + (pb.x / pb.z) * fov, H * 0.5 - (pb.y / pb.z) * fov);
+    ctx.stroke();
+  }
+
+  function addBox(faces, cx, cy, cz, sx, sy, sz, fill, stroke) {
+    const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+    const corners = [
+      { x: cx - hx, y: cy - hy, z: cz - hz }, { x: cx + hx, y: cy - hy, z: cz - hz },
+      { x: cx + hx, y: cy - hy, z: cz + hz }, { x: cx - hx, y: cy - hy, z: cz + hz },
+      { x: cx - hx, y: cy + hy, z: cz - hz }, { x: cx + hx, y: cy + hy, z: cz - hz },
+      { x: cx + hx, y: cy + hy, z: cz + hz }, { x: cx - hx, y: cy + hy, z: cz + hz }
+    ];
+    const quads = [[4, 5, 6, 7], [0, 3, 7, 4], [1, 2, 6, 5], [3, 2, 6, 7], [0, 1, 5, 4]];
+    for (const q of quads) faces.push({ pts: q.map((i) => corners[i]), color: fill, stroke: stroke || null });
+  }
+
+  function addOcta(faces, cx, cy, cz, r, fill, stroke) {
+    const top = { x: cx, y: cy + r, z: cz };
+    const bottom = { x: cx, y: cy - r, z: cz };
+    const eq = [
+      { x: cx + r, y: cy, z: cz }, { x: cx, y: cy, z: cz + r },
+      { x: cx - r, y: cy, z: cz }, { x: cx, y: cy, z: cz - r }
+    ];
+    for (let i = 0; i < 4; i++) {
+      const a = eq[i];
+      const b = eq[(i + 1) % 4];
+      faces.push({ pts: [top, a, b], color: fill, stroke: stroke || null });
+      faces.push({ pts: [bottom, b, a], color: fill, stroke: stroke || null });
+    }
+  }
+
+  function drawFaces(ctx, W, H, faces, basis) {
+    const projected = [];
+    for (const f of faces) {
+      const pts = f.pts.map((p) => project(W, H, p, basis));
+      if (pts.some((p) => !p)) continue;
+      projected.push({ pts, color: f.color, stroke: f.stroke, z: pts.reduce((a, p) => a + p.z, 0) / pts.length });
+    }
+    projected.sort((a, b) => b.z - a.z);
+    for (const f of projected) {
+      ctx.beginPath();
+      ctx.moveTo(f.pts[0].x, f.pts[0].y);
+      for (let i = 1; i < f.pts.length; i++) ctx.lineTo(f.pts[i].x, f.pts[i].y);
+      ctx.closePath();
+      ctx.fillStyle = f.color;
+      ctx.fill();
+      if (f.stroke) {
+        ctx.strokeStyle = f.stroke;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawGridWire(ctx, W, H, basis) {
+    const h = N / 2;
+    for (let i = 0; i <= N; i++) {
+      const p = -h + i;
+      drawLine(ctx, W, H, { x: -h, y: 0, z: p }, { x: h, y: 0, z: p }, basis, "rgba(148,163,184,0.12)", 1);
+      drawLine(ctx, W, H, { x: p, y: 0, z: -h }, { x: p, y: 0, z: h }, basis, "rgba(148,163,184,0.12)", 1);
+    }
+    const corners = [
+      { x: -h, y: 0, z: -h }, { x: h, y: 0, z: -h }, { x: h, y: 0, z: h }, { x: -h, y: 0, z: h }
+    ];
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i];
+      const b = corners[(i + 1) % 4];
+      drawLine(ctx, W, H, a, b, basis, "rgba(125,211,252,0.5)", 1.5);
+      drawLine(ctx, W, H, a, { x: a.x, y: N, z: a.z }, basis, "rgba(125,211,252,0.35)", 1.5);
+      drawLine(ctx, W, H, { x: a.x, y: N, z: a.z }, { x: b.x, y: N, z: b.z }, basis, "rgba(125,211,252,0.35)", 1.5);
+    }
+  }
+
+  function drawItem(faces, it) {
+    const cx = wx(it.x);
+    const cy = wy(it.y);
+    const cz = wz(it.z);
+    const stroke = it.aligned ? "#fef08a" : "rgba(0,0,0,0.4)";
+    if (it.shape === "losango") addOcta(faces, cx, cy, cz, 0.45, it.color, stroke);
+    else if (it.shape === "quadrada") addBox(faces, cx, cy, cz, 0.6, 0.6, 0.6, it.color, stroke);
+    else addBox(faces, cx, cy, cz, 0.8, 0.4, 0.5, it.color, stroke);
+  }
+
+  function drawNPC(faces, npc, moving) {
+    const y0 = npc.y;
+    const swing = moving ? Math.sin(simTime * 8 + npc.id) * 0.14 : 0;
+    addBox(faces, npc.x + swing, y0 - 0.28, npc.z, 0.13, 0.44, 0.13, "#334155");
+    addBox(faces, npc.x - swing, y0 - 0.28, npc.z, 0.13, 0.44, 0.13, "#334155");
+    addBox(faces, npc.x, y0 + 0.22, npc.z, 0.42, 0.56, 0.26, npc.color);
+    addBox(faces, npc.x + 0.28, y0 + 0.35, npc.z, 0.1, 0.5, 0.1, npc.color);
+    addBox(faces, npc.x - 0.28, y0 + 0.35, npc.z, 0.1, 0.5, 0.1, npc.color);
+    addBox(faces, npc.x, y0 + 0.68, npc.z, 0.26, 0.26, 0.26, "#f1c27d");
+    addBox(faces, npc.x, y0 + 0.88, npc.z, 0.34, 0.12, 0.34, "#1e293b");
+    addBox(faces, npc.x, y0 + 0.81, npc.z, 0.44, 0.04, 0.44, "#1e293b");
+  }
+
+  function renderA() {
+    const W = cvA.width;
+    const H = cvA.height;
+    const basis = makeBasis();
+    ctxA.fillStyle = "#050810";
+    ctxA.fillRect(0, 0, W, H);
+    drawGridWire(ctxA, W, H, basis);
+    const faces = [];
+    for (const it of items) drawItem(faces, it);
+    for (const npc of npcs) drawNPC(faces, npc, npc.target !== null);
+    drawFaces(ctxA, W, H, faces, basis);
+    ctxA.fillStyle = "#94a3b8";
+    ctxA.font = "11px monospace";
+    ctxA.textAlign = "left";
+    ctxA.fillText(`Mundo #${worldId} | Cubo ${cubeIndex} | NPCs dentro do cubo (x,y,z)`, 12, H - 12);
+  }
+
+  function renderB() {
+    const W = cvB.width;
+    const H = cvB.height;
+    const basis = makeBasis();
+    ctxB.fillStyle = "#050810";
+    ctxB.fillRect(0, 0, W, H);
+    drawGridWire(ctxB, W, H, basis);
+    const faces = [];
+    effects.slice(-24).forEach((e, i) => {
+      addBox(faces, -6 + i * 0.55, -0.6, 6, 0.4, 0.4, 0.4, e.color, "#fef08a");
+    });
+    drawFaces(ctxB, W, H, faces, basis);
+    ctxB.fillStyle = "#94a3b8";
+    ctxB.font = "11px monospace";
+    ctxB.textAlign = "left";
+    ctxB.fillText(`Proximo cubo inedit e vazio | Efeitos totais: ${effectsTotal}`, 12, H - 12);
+  }
+
+  function renderStatus() {
+    const entK = entropyOf(items.map((i) => i.kind));
+    $("status").innerHTML =
+      `Mundo #${worldId} | Cubos: ${cubeIndex}/${config.maxCubes} | Itens: ${items.length} | Efeitos: ${effectsTotal} | ` +
+      `Memoria est.: ${memoryKB().toFixed(1)}/${config.maxMemoryKB}KB | Entropia kinds: ${entK.toFixed(2)} | ` +
+      `Funcoes combinadas: ${combos}/${COMBOS_NEEDED} | Relatorios: ${history.length}`;
+  }
+
+  function render() {
+    renderA();
+    renderB();
+    renderStatus();
+  }
+
+  function resetWorld() {
+    items = [];
+    effects = [];
+    occupancy = new Set();
+    cooldown = {};
+    npcs = [0, 1, 2].map(makeNPC);
+    logs = [];
+    history = [];
+    archive = [];
+    nextItemId = 1;
+    nextEffectId = 1;
+    combos = 0;
+    combosTotal = 0;
+    effectsTotal = 0;
+    totalItemsEver = 0;
+    cubeIndex = 0;
+    worldId = 1;
+    simTime = 0;
+    running = false;
+    lastReport = null;
+    $("btnPlay").textContent = "Iniciar idle";
+    pushLog("Mundo resetado.");
+    render();
+  }
+
+  let lastFrame = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastFrame) * 0.001);
+    lastFrame = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  $("btnPlay").addEventListener("click", () => {
+    running = !running;
+    $("btnPlay").textContent = running ? "Pausar idle" : "Iniciar idle";
+    $("btnPlay").classList.toggle("active", running);
+  });
+  document.querySelectorAll("[data-speed]").forEach((b) => {
+    b.addEventListener("click", () => {
+      speed = Number(b.dataset.speed);
+      document.querySelectorAll("[data-speed]").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+    });
+  });
+  $("btnReport").addEventListener("click", () => buildReport(false));
+  $("btnReset").addEventListener("click", resetWorld);
+  $("cfgCubes").addEventListener("change", (e) => { config.maxCubes = Math.max(1, Number(e.target.value) || 6); });
+  $("cfgMem").addEventListener("change", (e) => { config.maxMemoryKB = Math.max(20, Number(e.target.value) || 200); });
+
+  resetWorld();
+  requestAnimationFrame(loop);
+
+  globalThis.__mundo = {
+    update, render, placeItem, checkAlignment, transitionCube, buildReport, newWorld, resetWorld,
+    getItems: () => items, getEffects: () => effects, getNpcs: () => npcs, getLogs: () => logs,
+    getConfig: () => config, getLastReport: () => lastReport, getHistory: () => history,
+    getWorldId: () => worldId, getCubeIndex: () => cubeIndex,
+    getCombos: () => combos, getTotals: () => ({ items: totalItemsEver, effects: effectsTotal, combos: combosTotal }),
+    setRunning: (v) => { running = v; },
+    setSpeed: (v) => { speed = v; }
+  };
+})();
+</script>
+</body>
+</html>
