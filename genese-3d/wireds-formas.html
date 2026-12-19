@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Wireds Formas // quadrado triangulo circulo + NPC gigante</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  #app { max-width: 1200px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 16px; color: #7dd3fc; letter-spacing: 1px; }
+  .panel { background: rgba(10,16,30,0.9); border: 1px solid rgba(148,163,184,0.25); border-radius: 10px; padding: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button {
+    background: rgba(30,41,59,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.35);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: rgba(51,65,85,0.95); }
+  button.active { background: #0284c7; border-color: #38bdf8; }
+  .maps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
+  .help { font-size: 11px; color: #94a3b8; }
+  #log div { margin-bottom: 3px; font-size: 11px; }
+  .ok { color: #4ade80; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>WIREDS FORMAS // quadrado (simples) triangulo (complexo) circulo (sequencia) + NPC gigante</h1>
+  <div class="panel row">
+    <button id="btnPlay">Iniciar</button>
+    <button data-speed="1" class="active">1x</button>
+    <button data-speed="2">2x</button>
+    <button data-speed="4">4x</button>
+    <button id="btnCombo">Combinar funcoes (efeito+ativador+condicao opcional)</button>
+    <button id="btnReset">Reset</button>
+  </div>
+  <div class="maps">
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">FRAME 1 // NPCs autonomos — kvadraticos leem cubos ao redor</div>
+      <canvas id="cv1" width="380" height="420"></canvas>
+    </div>
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">FRAME 2 // O que se gera ao combinar efeito+ativador+condicao (opcional)</div>
+      <canvas id="cv2" width="380" height="420"></canvas>
+    </div>
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">FRAME 3 // NPC gigante — cada funcao vira membro do corpo</div>
+      <canvas id="cv3" width="380" height="420"></canvas>
+    </div>
+  </div>
+  <div class="panel help" id="status"></div>
+  <div class="panel" id="log"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const N = 10;
+  const CELL = 36;
+  const $ = (id) => document.getElementById(id);
+  const cv1 = $("cv1");
+  const cv2 = $("cv2");
+  const cv3 = $("cv3");
+  const ctx1 = cv1.getContext("2d");
+  const ctx2 = cv2.getContext("2d");
+  const ctx3 = cv3.getContext("2d");
+
+  let npcs = [];
+  let simples = [];
+  let komplexas = [];
+  let condicoes = 0;
+  let circulo = { simplesOrder: [], complexasOrder: [], complete: false, announced: false };
+  let giant = { x: 60, moving: false, parts: { pernas: 0, bracos: 0, tronco: 0, cabeca: 0 } };
+  let logs = [];
+  let running = false;
+  let speed = 1;
+  let npcTimer = 0;
+  let comboTimer = 0;
+  let nextComplexId = 1;
+
+  function pushLog(text) {
+    logs.unshift(text);
+    if (logs.length > 30) logs.pop();
+    $("log").innerHTML = logs.slice(0, 8).map((l) => `<div>${l}</div>`).join("");
+  }
+
+  function cellKey(x, y) { return x + y * N; }
+  function inBounds(x, y) { return x >= 0 && x < N && y >= 0 && y < N; }
+  function neighbors(x, y) {
+    const out = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        if (inBounds(x + dx, y + dy)) out.push({ x: x + dx, y: y + dy });
+      }
+    }
+    return out;
+  }
+
+  function isBlocked(x, y) {
+    return npcs.some((n) => n.x === x && n.y === y);
+  }
+
+  function simplePossible(x, y) {
+    if (isBlocked(x, y)) return false;
+    return neighbors(x, y).some((c) => !isBlocked(c.x, c.y));
+  }
+
+  function makeNPC(i) {
+    return { id: i, x: Math.floor(Math.random() * N), y: Math.floor(Math.random() * N) };
+  }
+
+  function moveNPCs() {
+    for (const npc of npcs) {
+      const possible = simplePossible(npc.x, npc.y);
+      if (!possible) continue;
+      const opts = neighbors(npc.x, npc.y).filter((c) => !isBlocked(c.x, c.y));
+      if (opts.length === 0) continue;
+      const c = opts[Math.floor(Math.random() * opts.length)];
+      npc.x = c.x;
+      npc.y = c.y;
+    }
+  }
+
+  function buildCombo(withCond) {
+    if (withCond) {
+      const targets = [];
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          if (simplePossible(x, y)) targets.push({ x, y });
+        }
+      }
+      const chosen = targets.sort(() => Math.random() - 0.5).slice(0, 3);
+      komplexas.push({ id: nextComplexId++, bases: simples.map((s) => s.cell), targets: chosen });
+      condicoes++;
+      pushLog(`Triangulo complexo #${nextComplexId - 1} construido: multiplas funcoes em ${chosen.length} cubos.`);
+    } else {
+      const x = Math.floor(Math.random() * N);
+      const y = Math.floor(Math.random() * N);
+      simples.push({ cell: cellKey(x, y), possible: simplePossible(x, y) });
+      pushLog(`Quadrado simples construido: leitura dos cubos ao redor — movimento ${simplePossible(x, y) ? "posivel" : "impossivel"}.`);
+    }
+    updateCirculo();
+  }
+
+  function updateCirculo() {
+    circulo.simplesOrder = simples.map((s) => s.cell).sort((a, b) => a - b);
+    circulo.complexasOrder = komplexas.map((c) => c.id).sort((a, b) => a - b);
+    circulo.complete = simples.length >= 3 && komplexas.length >= 1;
+    if (circulo.complete && !circulo.announced) {
+      circulo.announced = true;
+      pushLog("Circulo completo: sequencia ordenada de funcoes simples + sequencia compleja de multiplas funcoes.");
+    }
+  }
+
+  function giantCanMove() {
+    return circulo.complete && komplexas.length >= 1;
+  }
+
+  function updateGiant(dt) {
+    giant.parts = {
+      pernas: simples.length,
+      bracos: komplexas.length,
+      tronco: condicoes,
+      cabeca: circulo.complete ? 1 : 0
+    };
+    if (giantCanMove() && !giant.moving) {
+      giant.moving = true;
+      pushLog("NPC gigante se move: funcoes construidas no frame 2 (bracos + cabeca).");
+    }
+    if (giant.moving) {
+      giant.x += dt * 40 * speed;
+      if (giant.x >= 320) giant.moving = false;
+    }
+  }
+
+  function update(dt) {
+    if (!running) return;
+    const sdt = dt * speed;
+    npcTimer += sdt;
+    comboTimer += sdt;
+    if (npcTimer >= 0.8) {
+      npcTimer = 0;
+      moveNPCs();
+    }
+    if (comboTimer >= 2) {
+      comboTimer = 0;
+      buildCombo(Math.random() < 0.5);
+    }
+    updateGiant(sdt);
+  }
+
+  function drawSquare(ctx, x, y, size, color, label) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, size, size);
+    if (label) {
+      ctx.fillStyle = "#0b1220";
+      ctx.font = "9px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + size / 2, y + size / 2 + 3);
+    }
+  }
+
+  function drawTriangle(ctx, x, y, size, color, label) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + size / 2, y);
+    ctx.lineTo(x + size, y + size);
+    ctx.lineTo(x, y + size);
+    ctx.closePath();
+    ctx.fill();
+    if (label) {
+      ctx.fillStyle = "#0b1220";
+      ctx.font = "9px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + size / 2, y + size * 0.75);
+    }
+  }
+
+  function renderFrame1() {
+    const ctx = ctx1;
+    const W = cv1.width;
+    ctx.fillStyle = "#050810";
+    ctx.fillRect(0, 0, W, cv1.height);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const px = 10 + x * CELL;
+        const py = 10 + y * CELL;
+        ctx.strokeStyle = "#1e293b";
+        ctx.strokeRect(px, py, CELL - 2, CELL - 2);
+        if (simplePossible(x, y)) {
+          ctx.strokeStyle = "#4ade80";
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(px + 4, py + 4, CELL - 10, CELL - 10);
+        }
+      }
+    }
+    for (const npc of npcs) {
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(10 + npc.x * CELL + CELL / 2, 10 + npc.y * CELL + CELL / 2, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#0b1220";
+      ctx.font = "9px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("N" + npc.id, 10 + npc.x * CELL + CELL / 2, 10 + npc.y * CELL + CELL / 2 + 3);
+    }
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "10px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("Quadrados verdes = movimento possivel (leitura simples)", 10, cv1.height - 10);
+  }
+
+  function renderFrame2() {
+    const ctx = ctx2;
+    const W = cv2.width;
+    const H = cv2.height;
+    ctx.fillStyle = "#050810";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "10px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("QUADRADOS (funcoes simples):", 10, 20);
+    simples.forEach((s, i) => {
+      drawSquare(ctx, 10 + i * 34, 28, 24, s.possible ? "#4ade80" : "#fb923c", "Q");
+    });
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText("TRIANGULOS (funcoes complexas -> multiplos cubos):", 10, 74);
+    komplexas.forEach((c, i) => {
+      drawTriangle(ctx, 10 + i * 44, 82, 30, "#a78bfa", "T");
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "9px monospace";
+      ctx.fillText(`#${c.id}->${c.targets.length}cubos`, 10 + i * 44, 122);
+    });
+
+    const cx = W / 2;
+    const cy = H - 110;
+    const R = 62;
+    ctx.strokeStyle = circulo.complete ? "#4ade80" : "#475569";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.stroke();
+    circulo.simplesOrder.forEach((cell, i) => {
+      const a = (i / Math.max(1, circulo.simplesOrder.length)) * Math.PI * 2;
+      drawSquare(ctx, cx + Math.cos(a) * R - 7, cy + Math.sin(a) * R - 7, 14, "#38bdf8", "");
+    });
+    circulo.complexasOrder.forEach((id, i) => {
+      const a = (i / Math.max(1, circulo.complexasOrder.length)) * Math.PI * 2 + 0.4;
+      drawTriangle(ctx, cx + Math.cos(a) * (R + 18) - 8, cy + Math.sin(a) * (R + 18) - 8, 16, "#a78bfa", "");
+    });
+    ctx.fillStyle = circulo.complete ? "#4ade80" : "#94a3b8";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(circulo.complete ? "CIRCULO COMPLETO" : "CIRCULO em formacao", cx, cy + 4);
+    ctx.font = "9px monospace";
+    ctx.fillText(`simples: [${circulo.simplesOrder.join(",")}]`, cx, cy + 22);
+    ctx.fillText(`complexas: [${circulo.complexasOrder.join(",")}]`, cx, cy + 36);
+  }
+
+  function renderFrame3() {
+    const ctx = ctx3;
+    const W = cv3.width;
+    const H = cv3.height;
+    ctx.fillStyle = "#050810";
+    ctx.fillRect(0, 0, W, H);
+    const gx = giant.x;
+    const baseY = 300;
+    const p = giant.parts;
+    const active = (v) => (v > 0 ? "#4ade80" : "#475569");
+
+    ctx.fillStyle = active(p.pernas);
+    ctx.fillRect(gx - 30, baseY, 22, 70);
+    ctx.fillRect(gx + 8, baseY, 22, 70);
+    ctx.fillStyle = active(p.bracos);
+    ctx.fillRect(gx - 55, baseY - 110, 18, 80);
+    ctx.fillRect(gx + 37, baseY - 110, 18, 80);
+    ctx.fillStyle = active(p.tronco);
+    ctx.fillRect(gx - 35, baseY - 120, 70, 120);
+    ctx.fillStyle = active(p.cabeca);
+    ctx.beginPath();
+    ctx.arc(gx, baseY - 150, 28, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "10px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(`pernas=${p.pernas} (simples)`, gx - 19, baseY + 84);
+    ctx.fillText(`bracos=${p.bracos} (complexos)`, gx, baseY - 126);
+    ctx.fillText(`tronco=${p.tronco} (condicao)`, gx, baseY - 60);
+    ctx.fillText(`cabeca=${p.cabeca} (circulo)`, gx, baseY - 190);
+    ctx.fillStyle = giantCanMove() ? "#4ade80" : "#fb923c";
+    ctx.font = "12px monospace";
+    ctx.fillText(giantCanMove() ? "NPC GIGANTE PODE SE MOVER" : "NPC gigante parado: faltam funcoes no frame 2", W / 2, 30);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "10px monospace";
+    ctx.fillText("cada funcao konstruida vira uma parte do corpo", W / 2, H - 12);
+  }
+
+  function renderStatus() {
+    $("status").innerHTML =
+      `Quadrados: ${simples.length} | Triangulos: ${komplexas.length} | Condicoes: ${condicoes} | ` +
+      `Circulo: ${circulo.complete ? "completo" : "em formacao"} | Gigante: ${giantCanMove() ? "pode mover" : "parado"}`;
+  }
+
+  function render() {
+    renderFrame1();
+    renderFrame2();
+    renderFrame3();
+    renderStatus();
+  }
+
+  function reset() {
+    npcs = [0, 1, 2].map(makeNPC);
+    simples = [];
+    komplexas = [];
+    condicoes = 0;
+    circulo = { simplesOrder: [], complexasOrder: [], complete: false, announced: false };
+    giant = { x: 60, moving: false, parts: { pernas: 0, bracos: 0, tronco: 0, cabeca: 0 } };
+    logs = [];
+    nextComplexId = 1;
+    running = false;
+    npcTimer = 0;
+    comboTimer = 0;
+    $("btnPlay").textContent = "Iniciar";
+    pushLog("Formas pronto: quadrado=simples, triangulo=complexo, circulo=sequencia.");
+    render();
+  }
+
+  let lastFrame = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastFrame) * 0.001);
+    lastFrame = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  $("btnPlay").addEventListener("click", () => {
+    running = !running;
+    $("btnPlay").textContent = running ? "Pausar" : "Iniciar";
+    $("btnPlay").classList.toggle("active", running);
+  });
+  document.querySelectorAll("[data-speed]").forEach((b) => {
+    b.addEventListener("click", () => {
+      speed = Number(b.dataset.speed);
+      document.querySelectorAll("[data-speed]").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+    });
+  });
+  $("btnCombo").addEventListener("click", () => buildCombo(Math.random() < 0.5));
+  $("btnReset").addEventListener("click", reset);
+
+  reset();
+  requestAnimationFrame(loop);
+
+  globalThis.__formas = {
+    update, render, reset, buildCombo, simplePossible, moveNPCs, updateCirculo,
+    getSimples: () => simples, getKomplexas: () => komplexas, getCirculo: () => circulo,
+    getGiant: () => giant, getNpcs: () => npcs, getLogs: () => logs,
+    giantCanMove,
+    setRunning: (v) => { running = v; },
+    setSpeed: (v) => { speed = v; }
+  };
+})();
+</script>
+</body>
+</html>
