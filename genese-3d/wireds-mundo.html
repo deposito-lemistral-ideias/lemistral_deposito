@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Wireds Mundo // cubos infinitos com relatorios de entropia</title>
+<title>Wireds Mundo // portal, ponte temporaria e cubos gigantes</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
@@ -28,23 +28,24 @@
 </head>
 <body>
 <div id="app">
-  <h1>WIREDS MUNDO // cubos infinitos com saida segura por relatorio de entropia</h1>
+  <h1>WIREDS MUNDO // portal, ponte temporaria e cubos gigantes (estilo Cubo)</h1>
   <div class="panel row">
     <button id="btnPlay">Iniciar idle</button>
     <button data-speed="1" class="active">1x</button>
     <button data-speed="2">2x</button>
     <button data-speed="4">4x</button>
-    <button id="btnReport">Gerar relatorio agora</button>
+    <button id="btnPortal">Abrir portal agora</button>
+    <button id="btnReport">Gerar relatorio</button>
     <button id="btnReset">Reset mundo</button>
-    <span class="help">Limites: cubos <input type="number" id="cfgCubes" value="6" min="1" /> itens/mem <input type="number" id="cfgMem" value="200" min="20" />KB</span>
+    <span class="help">Limites: cubos <input type="number" id="cfgCubes" value="6" min="1" /> mem <input type="number" id="cfgMem" value="200" min="20" />KB</span>
   </div>
   <div class="maps">
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">FRAME A // CUBO ATUAL 10x10x10 — NPCs DENTRO do cubo,ocupando espacos de objetos 3D</div>
+      <div class="help" style="margin-bottom:6px;">FRAME A // CUBO ATUAL — NPCs dentro, portal e ponte temporaria</div>
       <canvas id="cvA" width="640" height="480"></canvas>
     </div>
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">FRAME B // PROXIMO CUBO — inedit e vazio, sera preenchido pelo que foi organizado</div>
+      <div class="help" style="margin-bottom:6px;">FRAME B // PROXIMO CUBO GIGANTE — inedit e vazio aguardando os NPCs</div>
       <canvas id="cvB" width="640" height="480"></canvas>
     </div>
   </div>
@@ -56,11 +57,13 @@
 (function () {
   "use strict";
 
-  const N = 10;
-  const CUBE_FULL = 36;
+  const BASE_N = 10;
+  const GIANT_N = 14;
   const TRANSFER_MAX = 12;
+  const BRIDGE_MAX = 8;
   const MOVE_BUDGET = 20;
   const COMBOS_NEEDED = 3;
+  const STALL_LIMIT = 15;
   const NEAR_CLIP = 0.25;
   const WIRED_CODES = ["B1","C2","D3","F4","G5","H6","J7","K8","L9","M10","N11","P12","Q13","R14","S15","T16","V17","W18","X19","Y20","Z21","B22","C23","D24","F25","G26","H27","J28"];
   const KINDS = ["ativar", "efeito", "condicao"];
@@ -74,6 +77,7 @@
   const ctxB = cvB.getContext("2d");
 
   const config = { maxCubes: 6, maxMemoryKB: 200 };
+  let cubeN = BASE_N;
   let items = [];
   let effects = [];
   let npcs = [];
@@ -82,6 +86,8 @@
   let archive = [];
   let occupancy = new Set();
   let cooldown = {};
+  let transition = null;
+  let stalled = 0;
   let running = false;
   let speed = 1;
   let simTime = 0;
@@ -98,9 +104,11 @@
   let seed = 1;
 
   const key = (x, y, z) => `${x},${y},${z}`;
-  const wx = (x) => x - (N - 1) / 2;
+  const wx = (x) => x - (cubeN - 1) / 2;
   const wy = (y) => y + 0.5;
-  const wz = (z) => z - (N - 1) / 2;
+  const wz = (z) => z - (cubeN - 1) / 2;
+  const cubeFull = () => Math.round(cubeN * cubeN * 0.4);
+  const portalCell = () => ({ x: cubeN - 1, y: cubeN - 1, z: cubeN - 1 });
 
   function pushLog(text) {
     logs.unshift(text);
@@ -135,9 +143,9 @@
 
   function randomCell() {
     return {
-      x: Math.floor(Math.random() * N),
-      y: Math.floor(Math.random() * N),
-      z: Math.floor(Math.random() * N)
+      x: Math.floor(Math.random() * cubeN),
+      y: Math.floor(Math.random() * cubeN),
+      z: Math.floor(Math.random() * cubeN)
     };
   }
 
@@ -151,7 +159,7 @@
 
   function placeItem(x, y, z, spec) {
     if (occupancy.has(key(x, y, z))) return null;
-    const item = { id: nextItemId++, x, y, z, kind: spec.kind, shape: spec.shape, color: spec.color, code: spec.code, glow: 1, aligned: false };
+    const item = { id: nextItemId++, x, y, z, kind: spec.kind, shape: spec.shape, color: spec.color, code: spec.code, glow: 1, aligned: false, bridge: false };
     items.push(item);
     occupancy.add(key(x, y, z));
     totalItemsEver++;
@@ -161,7 +169,7 @@
   }
 
   function checkAlignment(x, z) {
-    const col = items.filter((it) => it.x === x && it.z === z);
+    const col = items.filter((it) => it.x === x && it.z === z && !it.bridge);
     const layers = new Set(col.map((it) => it.y));
     const hasActivator = col.some((it) => it.kind === "ativar");
     const hasEffect = col.some((it) => it.kind === "efeito");
@@ -180,12 +188,13 @@
   }
 
   function makeNPC(i) {
+    const pc = portalCell();
     return {
       id: i,
       color: NPC_COLORS[i],
-      x: (Math.random() - 0.5) * 8,
-      y: Math.random() * N,
-      z: (Math.random() - 0.5) * 8,
+      x: wx(pc.x) + (Math.random() - 0.5) * 4,
+      y: Math.random() * cubeN,
+      z: wz(pc.z) + (Math.random() - 0.5) * 4,
       target: null,
       wait: Math.random(),
       state: "criar",
@@ -197,6 +206,7 @@
     let best = null;
     let bd = Infinity;
     for (const it of items) {
+      if (it.bridge) continue;
       const d = Math.hypot(wx(it.x) - npc.x, wy(it.y) - npc.y, wz(it.z) - npc.z);
       if (d < bd) { bd = d; best = it; }
     }
@@ -212,7 +222,7 @@
       }
       if (npc.moveBudget <= 0) {
         npc.state = "limitado";
-        pushLog(`NPC #${npc.id} atingiu o limite de movimentacao: so pode mover itens ja gerados, sem criar novos.`);
+        pushLog(`NPC #${npc.id} atingiu o limite de movimentacao: so move itens ja gerados.`);
       }
     } else {
       const it = nearestItem(npc);
@@ -228,6 +238,19 @@
     }
   }
 
+  function moveNpcTowards(npc, tx, ty, tz, dt, speedValue) {
+    const dx = tx - npc.x;
+    const dy = ty - npc.y;
+    const dz = tz - npc.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.01) return 0;
+    const step = Math.min(dist, speedValue * dt);
+    npc.x += dx / dist * step;
+    npc.y += dy / dist * step;
+    npc.z += dz / dist * step;
+    return dist - step;
+  }
+
   function updateNPCs(dt) {
     for (const npc of npcs) {
       if (npc.wait > 0) { npc.wait -= dt; continue; }
@@ -235,49 +258,86 @@
       const tx = wx(npc.target.x);
       const ty = wy(npc.target.y);
       const tz = wz(npc.target.z);
-      const dx = tx - npc.x;
-      const dy = ty - npc.y;
-      const dz = tz - npc.z;
-      const dist = Math.hypot(dx, dy, dz);
-      if (dist < 0.3) {
+      const remaining = moveNpcTowards(npc, tx, ty, tz, dt, 2.5);
+      if (remaining < 0.3) {
         doAction(npc);
         npc.target = null;
         npc.wait = 0.3 + Math.random() * 0.5;
-      } else {
-        const step = Math.min(dist, 2.5 * dt);
-        npc.x += dx / dist * step;
-        npc.y += dy / dist * step;
-        npc.z += dz / dist * step;
       }
     }
   }
 
-  function transitionCube() {
-    archive.push({ cube: cubeIndex, itens: items.length, efeitos: effectsTotal });
-    if (archive.length > 50) archive.shift();
-    const organized = items.filter((it) => it.aligned || it.kind === "efeito").slice(0, TRANSFER_MAX);
-    cubeIndex++;
-    items = [];
-    occupancy = new Set();
-    let carried = 0;
-    for (const it of organized) {
-      const cell = randomEmptyCell();
-      if (!cell) continue;
-      it.x = cell.x;
-      it.y = cell.y;
-      it.z = cell.z;
-      it.id = nextItemId++;
-      items.push(it);
-      occupancy.add(key(cell.x, cell.y, cell.z));
-      carried++;
+  function startTransition() {
+    if (transition) return;
+    const organized = items.filter((it) => !it.bridge && (it.aligned || it.kind === "efeito")).slice(0, TRANSFER_MAX).map((it) => it.id);
+    transition = { phase: "portal", timer: 0, organized, nextN: GIANT_N, bridgeIds: [] };
+    pushLog("Portal aberto: NPCs vao desmaterializar para o proximo cubo gigante.");
+  }
+
+  function updateTransition(dt) {
+    transition.timer += dt;
+    if (transition.phase === "portal") {
+      const pc = portalCell();
+      for (const npc of npcs) {
+        if (npc.state === "portal") continue;
+        const remaining = moveNpcTowards(npc, wx(pc.x), wy(pc.y), wz(pc.z), dt, 3.5);
+        if (remaining < 0.35) {
+          npc.state = "portal";
+          pushLog(`NPC #${npc.id} desmaterializou no portal.`);
+        }
+      }
+      if (npcs.every((n) => n.state === "portal") || transition.timer > 8) {
+        const remaining = items.filter((it) => !it.bridge && !transition.organized.includes(it.id)).slice(0, BRIDGE_MAX);
+        transition.bridgeIds = remaining.map((it) => it.id);
+        remaining.forEach((it, i) => {
+          it.bridge = true;
+          it.bx = -6 + i * 1.8;
+          it.by = 1.2;
+          it.bz = 8 + i * 0.5;
+        });
+        transition.phase = "bridge";
+        transition.timer = 0;
+        pushLog(`Ponte temporaria formada com ${remaining.length} itens restantes; novo cubo gigante (n=${transition.nextN}) aparece.`);
+      }
+    } else if (transition.phase === "bridge") {
+      if (transition.timer > 2.5) {
+        archive.push({ cube: cubeIndex, itens: items.length });
+        if (archive.length > 50) archive.shift();
+        items = items.filter((it) => !it.bridge);
+        const organizedItems = items.filter((it) => transition.organized.includes(it.id));
+        cubeN = transition.nextN;
+        cubeIndex++;
+        items = [];
+        occupancy = new Set();
+        for (const it of organizedItems) {
+          const cell = randomEmptyCell();
+          if (!cell) continue;
+          it.x = cell.x;
+          it.y = cell.y;
+          it.z = cell.z;
+          it.bridge = false;
+          items.push(it);
+          occupancy.add(key(cell.x, cell.y, cell.z));
+        }
+        const pc = portalCell();
+        for (const npc of npcs) {
+          npc.state = "criar";
+          npc.moveBudget = MOVE_BUDGET;
+          npc.target = null;
+          npc.x = wx(pc.x);
+          npc.y = wy(pc.y);
+          npc.z = wz(pc.z);
+        }
+        transition.phase = "enter";
+        transition.timer = 0;
+        pushLog("NPCs entraram no novo cubo gigante; a ponte temporaria se dissipou.");
+      }
+    } else if (transition.phase === "enter") {
+      if (transition.timer > 1) {
+        transition = null;
+        pushLog(`Cubo ${cubeIndex} ativo com n=${cubeN}.`);
+      }
     }
-    for (const npc of npcs) {
-      npc.target = null;
-      npc.x = (Math.random() - 0.5) * 8;
-      npc.y = Math.random() * N;
-      npc.z = (Math.random() - 0.5) * 8;
-    }
-    pushLog(`Cubo ${cubeIndex} inedit e vazio criado; comeca a ser preenchido com ${carried} itens organizados do cubo anterior.`);
   }
 
   function txtSummary(r) {
@@ -312,6 +372,7 @@
       world: worldId,
       generatedAt: new Date().toISOString(),
       cubesGerados: cubeIndex,
+      cuboAtualN: cubeN,
       itensAtuais: items.length,
       itensTotais: totalItemsEver,
       efeitosTotais: effectsTotal,
@@ -340,9 +401,12 @@
     occupancy = new Set();
     cooldown = {};
     cubeIndex = 0;
+    cubeN = BASE_N;
+    transition = null;
+    stalled = 0;
     combos = 0;
     npcs = [0, 1, 2].map(makeNPC);
-    pushLog(`Novo mundo #${worldId} iniciado com base nos resultados anteriores (seed ${seed}). Memoria liberada.`);
+    pushLog(`Novo mundo #${worldId} iniciado com base nos resultados anteriores (seed ${seed}).`);
   }
 
   function update(dt) {
@@ -351,6 +415,12 @@
     simTime += sdt;
     camYaw += sdt * 0.05;
     for (const it of items) it.glow = Math.max(0, it.glow - sdt);
+
+    if (transition) {
+      updateTransition(sdt);
+      return;
+    }
+
     updateNPCs(sdt);
 
     if (combos >= COMBOS_NEEDED) {
@@ -362,7 +432,18 @@
       pushLog("Combinacao minima de funcoes atingida: NPCs liberados para criar novos itens.");
     }
 
-    if (items.length >= CUBE_FULL) transitionCube();
+    const allLimited = npcs.every((n) => n.state === "limitado");
+    stalled = allLimited ? stalled + sdt : 0;
+    if (stalled > STALL_LIMIT) {
+      pushLog("Impasse de movimento: NPCs decidem usar o portal para seguir em frente.");
+      startTransition();
+      return;
+    }
+
+    if (items.length >= cubeFull()) {
+      startTransition();
+      return;
+    }
 
     if (cubeIndex >= config.maxCubes || memoryKB() >= config.maxMemoryKB) {
       buildReport(true);
@@ -372,12 +453,12 @@
 
   function makeBasis() {
     const pitch = 0.6;
-    const dist = 20;
+    const dist = 20 + cubeN;
     const sx = Math.sin(camYaw) * Math.cos(pitch);
     const sy = Math.sin(pitch);
     const sz = Math.cos(camYaw) * Math.cos(pitch);
     const pos = { x: sx * dist, y: 5 + sy * dist, z: sz * dist };
-    const target = { x: 0, y: 4, z: 0 };
+    const target = { x: 0, y: cubeN / 2, z: 0 };
     const fx = target.x - pos.x;
     const fy = target.y - pos.y;
     const fz = target.z - pos.z;
@@ -476,9 +557,9 @@
     }
   }
 
-  function drawGridWire(ctx, W, H, basis) {
-    const h = N / 2;
-    for (let i = 0; i <= N; i++) {
+  function drawGridWire(ctx, W, H, basis, n) {
+    const h = n / 2;
+    for (let i = 0; i <= n; i++) {
       const p = -h + i;
       drawLine(ctx, W, H, { x: -h, y: 0, z: p }, { x: h, y: 0, z: p }, basis, "rgba(148,163,184,0.12)", 1);
       drawLine(ctx, W, H, { x: p, y: 0, z: -h }, { x: p, y: 0, z: h }, basis, "rgba(148,163,184,0.12)", 1);
@@ -490,23 +571,34 @@
       const a = corners[i];
       const b = corners[(i + 1) % 4];
       drawLine(ctx, W, H, a, b, basis, "rgba(125,211,252,0.5)", 1.5);
-      drawLine(ctx, W, H, a, { x: a.x, y: N, z: a.z }, basis, "rgba(125,211,252,0.35)", 1.5);
-      drawLine(ctx, W, H, { x: a.x, y: N, z: a.z }, { x: b.x, y: N, z: b.z }, basis, "rgba(125,211,252,0.35)", 1.5);
+      drawLine(ctx, W, H, a, { x: a.x, y: n, z: a.z }, basis, "rgba(125,211,252,0.35)", 1.5);
+      drawLine(ctx, W, H, { x: a.x, y: n, z: a.z }, { x: b.x, y: n, z: b.z }, basis, "rgba(125,211,252,0.35)", 1.5);
     }
   }
 
   function drawItem(faces, it) {
-    const cx = wx(it.x);
-    const cy = wy(it.y);
-    const cz = wz(it.z);
-    const stroke = it.aligned ? "#fef08a" : "rgba(0,0,0,0.4)";
+    let cx;
+    let cy;
+    let cz;
+    if (it.bridge) {
+      cx = it.bx;
+      cy = it.by;
+      cz = it.bz;
+    } else {
+      cx = wx(it.x);
+      cy = wy(it.y);
+      cz = wz(it.z);
+    }
+    const stroke = it.aligned ? "#fef08a" : it.bridge ? "#22d3ee" : "rgba(0,0,0,0.4)";
     if (it.shape === "losango") addOcta(faces, cx, cy, cz, 0.45, it.color, stroke);
     else if (it.shape === "quadrada") addBox(faces, cx, cy, cz, 0.6, 0.6, 0.6, it.color, stroke);
     else addBox(faces, cx, cy, cz, 0.8, 0.4, 0.5, it.color, stroke);
   }
 
-  function drawNPC(faces, npc, moving) {
+  function drawNPC(faces, npc) {
+    if (npc.state === "portal") return;
     const y0 = npc.y;
+    const moving = npc.target !== null;
     const swing = moving ? Math.sin(simTime * 8 + npc.id) * 0.14 : 0;
     addBox(faces, npc.x + swing, y0 - 0.28, npc.z, 0.13, 0.44, 0.13, "#334155");
     addBox(faces, npc.x - swing, y0 - 0.28, npc.z, 0.13, 0.44, 0.13, "#334155");
@@ -524,15 +616,19 @@
     const basis = makeBasis();
     ctxA.fillStyle = "#050810";
     ctxA.fillRect(0, 0, W, H);
-    drawGridWire(ctxA, W, H, basis);
+    drawGridWire(ctxA, W, H, basis, cubeN);
     const faces = [];
     for (const it of items) drawItem(faces, it);
-    for (const npc of npcs) drawNPC(faces, npc, npc.target !== null);
+    const pc = portalCell();
+    const pulse = 0.5 + 0.5 * Math.sin(simTime * 4);
+    addOcta(faces, wx(pc.x), wy(pc.y), wz(pc.z), 0.7 + pulse * 0.3, `rgba(34,211,238,${0.5 + pulse * 0.4})`, "#22d3ee");
+    for (const npc of npcs) drawNPC(faces, npc);
     drawFaces(ctxA, W, H, faces, basis);
     ctxA.fillStyle = "#94a3b8";
     ctxA.font = "11px monospace";
     ctxA.textAlign = "left";
-    ctxA.fillText(`Mundo #${worldId} | Cubo ${cubeIndex} | NPCs dentro do cubo (x,y,z)`, 12, H - 12);
+    const phase = transition ? ` | PORTAL: ${transition.phase}` : "";
+    ctxA.fillText(`Mundo #${worldId} | Cubo ${cubeIndex} (n=${cubeN})${phase}`, 12, H - 12);
   }
 
   function renderB() {
@@ -541,7 +637,8 @@
     const basis = makeBasis();
     ctxB.fillStyle = "#050810";
     ctxB.fillRect(0, 0, W, H);
-    drawGridWire(ctxB, W, H, basis);
+    const nextN = transition ? transition.nextN : GIANT_N;
+    drawGridWire(ctxB, W, H, basis, nextN);
     const faces = [];
     effects.slice(-24).forEach((e, i) => {
       addBox(faces, -6 + i * 0.55, -0.6, 6, 0.4, 0.4, 0.4, e.color, "#fef08a");
@@ -550,15 +647,15 @@
     ctxB.fillStyle = "#94a3b8";
     ctxB.font = "11px monospace";
     ctxB.textAlign = "left";
-    ctxB.fillText(`Proximo cubo inedit e vazio | Efeitos totais: ${effectsTotal}`, 12, H - 12);
+    ctxB.fillText(`Proximo cubo gigante (n=${nextN}) inedit e vazio | Efeitos totais: ${effectsTotal}`, 12, H - 12);
   }
 
   function renderStatus() {
     const entK = entropyOf(items.map((i) => i.kind));
     $("status").innerHTML =
-      `Mundo #${worldId} | Cubos: ${cubeIndex}/${config.maxCubes} | Itens: ${items.length} | Efeitos: ${effectsTotal} | ` +
+      `Mundo #${worldId} | Cubo ${cubeIndex} (n=${cubeN}) | Itens: ${items.length}/${cubeFull()} | ` +
       `Memoria est.: ${memoryKB().toFixed(1)}/${config.maxMemoryKB}KB | Entropia kinds: ${entK.toFixed(2)} | ` +
-      `Funcoes combinadas: ${combos}/${COMBOS_NEEDED} | Relatorios: ${history.length}`;
+      `Funcoes: ${combos}/${COMBOS_NEEDED} | Relatorios: ${history.length}`;
   }
 
   function render() {
@@ -583,6 +680,9 @@
     effectsTotal = 0;
     totalItemsEver = 0;
     cubeIndex = 0;
+    cubeN = BASE_N;
+    transition = null;
+    stalled = 0;
     worldId = 1;
     simTime = 0;
     running = false;
@@ -613,6 +713,7 @@
       b.classList.add("active");
     });
   });
+  $("btnPortal").addEventListener("click", startTransition);
   $("btnReport").addEventListener("click", () => buildReport(false));
   $("btnReset").addEventListener("click", resetWorld);
   $("cfgCubes").addEventListener("change", (e) => { config.maxCubes = Math.max(1, Number(e.target.value) || 6); });
@@ -622,11 +723,12 @@
   requestAnimationFrame(loop);
 
   globalThis.__mundo = {
-    update, render, placeItem, checkAlignment, transitionCube, buildReport, newWorld, resetWorld,
+    update, render, placeItem, checkAlignment, startTransition, buildReport, newWorld, resetWorld,
     getItems: () => items, getEffects: () => effects, getNpcs: () => npcs, getLogs: () => logs,
     getConfig: () => config, getLastReport: () => lastReport, getHistory: () => history,
-    getWorldId: () => worldId, getCubeIndex: () => cubeIndex,
-    getCombos: () => combos, getTotals: () => ({ items: totalItemsEver, effects: effectsTotal, combos: combosTotal }),
+    getWorldId: () => worldId, getCubeIndex: () => cubeIndex, getCubeN: () => cubeN,
+    getTransition: () => transition, getCombos: () => combos,
+    getTotals: () => ({ items: totalItemsEver, effects: effectsTotal, combos: combosTotal }),
     setRunning: (v) => { running = v; },
     setSpeed: (v) => { speed = v; }
   };
