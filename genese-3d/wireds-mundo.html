@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Wireds Turnos 3D // quadrantes, alvos e defesa</title>
+<title>Wireds Turnos 3D // quadrantes, miras de rede e defesa</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { min-height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
@@ -29,7 +29,7 @@
 </head>
 <body>
 <div id="app">
-  <h1>WIREDS TURNOS 3D // quadrantes, alvos, cinco preparacoes e defense reativa</h1>
+  <h1>WIREDS TURNOS 3D // quadrantes, FOV, rede e defesa reativa</h1>
   <div class="panel row">
     <button id="btnPlay">Iniciar</button>
     <button data-speed="1" class="active">1x</button>
@@ -37,7 +37,8 @@
     <button data-speed="4">4x</button>
     <button id="btnBuild">Concluir quadrantes</button>
     <button id="btnMove">Mover atacante</button>
-    <button id="btnAim">Mirar alvo</button>
+    <button id="btnLens">Posicionar lupa</button>
+    <button id="btnAim">Mirar com rede</button>
     <button id="btnNext">Avançar etapa</button>
     <button id="btnReorganize">Reorganizar defesa</button>
     <button id="btnIntercept">Interceptar energia</button>
@@ -48,11 +49,11 @@
   </div>
   <div class="layout">
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">3D // NPCs em cima dos cubos, alvo embaixo na trajetória e energia entre os times</div>
+      <div class="help" style="margin-bottom:6px;">3D // FOV de cada NPC, rede como mira nos cubos e lupa no limite da visão</div>
       <canvas id="cv" width="900" height="560"></canvas>
     </div>
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">RELATÓRIO // rodada, preparação, alvos, energia e fichas</div>
+      <div class="help" style="margin-bottom:6px;">RELATÓRIO // rodada, preparação, miras, FOV, energia e fichas</div>
       <pre id="report"></pre>
     </div>
   </div>
@@ -94,7 +95,7 @@
   let attacker = 0;
   let prepStep = 1;
   let stageAction = null;
-  let selectedTargetId = null;
+  let netTarget = null;
   let winner = null;
   let running = false;
   let speed = 1;
@@ -178,7 +179,12 @@
       id: i + 1,
       team,
       role: local < 2 ? "topo" : "baixo",
+      item: local < 2 ? "emissao" : (local === 2 ? "rede" : "lupa"),
       lane,
+      viewRange: local < 2 ? 18 : (local === 2 ? 18 : 12),
+      fovAngle: local < 2 ? 70 : (local === 2 ? 100 : 90),
+      lensLinked: false,
+      lensBoost: 0,
       x: team === 0 ? -5 : 5,
       y: 0,
       z: (lane - 0.5) * 2,
@@ -237,6 +243,31 @@
     return { x: team === 0 ? -FIELD_X - 0.5 : FIELD_X + 0.5, y: 0, z: 0 };
   }
 
+  function effectiveViewRange(npc) {
+    return npc.viewRange + (npc.item === "lupa" ? 6 : 0) + (npc.lensBoost || 0);
+  }
+
+  function npcCanSee(npc, point) {
+    const dx = point.x - npc.x;
+    const dz = point.z - npc.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > effectiveViewRange(npc) + 0.001) return false;
+    if (dist < 0.001) return true;
+    const facing = npc.team === 0 ? 1 : -1;
+    const dot = Math.max(-1, Math.min(1, dx * facing / dist));
+    const angle = Math.acos(dot) * 180 / Math.PI;
+    return angle <= npc.fovAngle / 2 + 0.001;
+  }
+
+  function visionLimit(npc) {
+    const direction = npc.team === 0 ? 1 : -1;
+    return { x: npc.x + direction * npc.viewRange, y: 0, z: npc.z };
+  }
+
+  function teamLensLinked(team) {
+    return npcs.some((n) => n.team === team && n.role === "topo" && n.lensLinked);
+  }
+
   function buildNext(team, silent) {
     const structure = structures[team];
     if (!structure || structure.next >= structure.slots.length) return null;
@@ -265,6 +296,8 @@
       npc.z = p.z;
       npc.target = null;
       npc.carrying = 0;
+      npc.lensLinked = false;
+      npc.lensBoost = 0;
     }
   }
 
@@ -275,7 +308,7 @@
     attacker = 0;
     prepStep = 1;
     stageAction = null;
-    selectedTargetId = null;
+    netTarget = null;
     currentEnergy = null;
     running = false;
     positionNPCsForBattle();
@@ -358,56 +391,108 @@
     if (!npc) return false;
     const center = structurePoint(attacker, null).x;
     const direction = attacker === 0 ? 1 : -1;
-    npc.x = Math.max(center - 1.5, Math.min(center + 1.5, npc.x + direction * 0.35));
-    npc.z = Math.max(-1.5, Math.min(1.5, npc.z + (npc.lane === 0 ? 0.25 : -0.25)));
+    const destination = {
+      x: Math.max(center - 1.5, Math.min(center + 1.5, npc.x + direction * 0.35)),
+      y: npc.y,
+      z: Math.max(-1.5, Math.min(1.5, npc.z + (npc.lane === 0 ? 0.25 : -0.25)))
+    };
+    if (!npcCanSee(npc, destination)) {
+      pushLog(`Movimento de NPC #${npc.id} bloqueado: destino fora do campo de visão.`);
+      return false;
+    }
+    npc.x = destination.x;
+    npc.z = destination.z;
     stageAction = "mover";
-    pushLog(`NPC #${npc.id} moveu sobre o topo do cubo ${attacker === 0 ? "A" : "B"} na preparação ${prepStep}/5.`);
+    pushLog(`NPC #${npc.id} moveu dentro do FOV sobre o topo do cubo ${attacker === 0 ? "A" : "B"} na preparação ${prepStep}/5.`);
     return true;
   }
 
-  function aimTarget() {
+  function reorganizeSupport(team) {
+    for (const npc of npcs) {
+      if (npc.team !== team || npc.item === "lupa" || npc.dissipated) continue;
+      const p = npc.role === "topo" ? topPosition(npc.team, npc.lane) : bottomPosition(npc.team, npc.lane);
+      npc.x = p.x;
+      npc.y = p.y;
+      npc.z = p.z;
+    }
+  }
+
+  function positionLens() {
+    const preparing = phase === "preparacao" && !stageAction;
+    const defending = phase === "defesa" && currentEnergy && currentEnergy.crossedMid && !currentEnergy.reorganized;
+    if (!preparing && !defending) return false;
+    const team = phase === "preparacao" ? attacker : 1 - attacker;
+    reorganizeSupport(team);
+    const top = npcs.find((n) => n.team === team && n.role === "topo" && !n.dissipated);
+    const lens = npcs.find((n) => n.team === team && n.item === "lupa" && !n.dissipated);
+    if (!top || !lens || top.lensLinked) return false;
+    const limit = visionLimit(top);
+    if (!npcCanSee(top, limit) || !npcCanSee(lens, limit)) {
+      pushLog("A lupa não pode ser posicionada: limite fora do FOV do emissor ou do próprio NPC.");
+      return false;
+    }
+    lens.x = limit.x;
+    lens.y = 0;
+    lens.z = limit.z;
+    top.lensLinked = true;
+    top.lensBoost = 12;
+    if (phase === "preparacao") stageAction = "lupa";
+    else currentEnergy.lensPositioned = true;
+    pushLog(`Lupa do NPC #${lens.id} no limite do FOV do NPC #${top.id}; alcance ampliado e demais NPCs se reorganizaram.`);
+    return true;
+  }
+
+  function aimWithNet() {
     if (!canPrepareAction()) return false;
-    const targets = npcs.filter((n) => n.team !== attacker && n.role === "baixo" && !n.dissipated);
-    if (!targets.length) return false;
-    const current = targets.findIndex((n) => n.id === selectedTargetId);
-    const target = targets[(current + 1) % targets.length];
-    selectedTargetId = target.id;
-    stageAction = "mirar";
-    pushLog(`Alvo da preparação ${prepStep}/5: NPC #${target.id} embaixo, na trajetória até o cubo ${target.team === 0 ? "A" : "B"}.`);
-    return true;
-  }
-
-  function pickTarget(team) {
-    const structure = structures[team];
+    const net = npcs.find((n) => n.team === attacker && n.item === "rede" && !n.dissipated);
+    const source = npcs.find((n) => n.team === attacker && n.role === "topo" && !n.dissipated);
+    if (!net || !source) return false;
+    const targetTeam = 1 - attacker;
+    const structure = structures[targetTeam];
     const built = structure.slots.filter((s) => s.built && !s.destroyed);
-    if (!built.length) return null;
+    if (!built.length) return false;
     const slot = built[structure.targetCursor % built.length];
+    const p = structurePoint(targetTeam, slot);
+    const point = { x: p.x, y: p.y + 0.25, z: p.z };
+    if (!npcCanSee(net, point)) {
+      pushLog(`Rede do NPC #${net.id} não alcança o cubo ${structure.id}: cubo fora do FOV.`);
+      return false;
+    }
+    if (!npcCanSee(source, point)) {
+      pushLog(`Emissor #${source.id} não vê o cubo ${structure.id}; posicione a lupa no limite da visão.`);
+      return false;
+    }
     structure.targetCursor++;
-    return slot;
+    netTarget = { team: targetTeam, slot, point, netNpcId: net.id };
+    stageAction = "mirar";
+    pushLog(`Rede do NPC #${net.id} mira no cubo ${structure.id} ${slot.label}; emissor #${source.id} está com FOV no alcance.`);
+    return true;
   }
 
   function releaseEnergy(force) {
     if (phase !== "preparacao" || (!force && prepStep < PREP_TURNS)) return false;
     const source = npcs.find((n) => n.team === attacker && n.role === "topo" && !n.dissipated);
-    const targets = npcs.filter((n) => n.team !== attacker && n.role === "baixo" && !n.dissipated);
-    const target = targets.find((n) => n.id === selectedTargetId) || targets[0];
-    if (!source || !target) return false;
-    const targetTeam = 1 - attacker;
-    const slot = pickTarget(targetTeam);
-    if (!slot) return false;
+    if (!source || !netTarget) {
+      pushLog("Disparo bloqueado: posicione a lupa e mire o cubo com a rede.");
+      return false;
+    }
+    const targetTeam = netTarget.team;
+    const slot = netTarget.slot;
+    const end = netTarget.point;
+    if (!npcCanSee(source, end)) {
+      pushLog(`Disparo bloqueado: cubo ${slot.structure} fora do FOV do emissor #${source.id}.`);
+      return false;
+    }
     const start = { x: source.x, y: source.y + 1.1, z: source.z };
-    const aim = { x: target.x, y: target.y + 1, z: target.z };
-    const endPoint = structurePoint(targetTeam, slot);
-    const end = { x: endPoint.x, y: endPoint.y + 0.25, z: endPoint.z };
     currentEnergy = {
       id: nextEnergyId++,
       team: attacker,
       sourceId: source.id,
-      targetNpcId: target.id,
+      netNpcId: netTarget.netNpcId,
       targetStructure: targetTeam,
       targetSlot: slot,
       power: source.power + source.level * 2,
-      path: [start, aim, end],
+      path: [start, end],
       segment: 1,
       x: start.x,
       y: start.y,
@@ -423,7 +508,7 @@
     stageAction = null;
     running = true;
     $("btnPlay").textContent = "Pausar";
-    pushLog(`NPC #${source.id} em cima do cubo soltou energia no turno 5; alvo NPC #${target.id} está na trajetória até o muro ${targetTeam === 0 ? "A" : "B"}.`);
+    pushLog(`Rede do NPC #${netTarget.netNpcId} mira no cubo ${slot.structure}; NPC #${source.id} em cima soltou a energia com FOV no alcance.`);
     return true;
   }
 
@@ -463,20 +548,16 @@
         pushLog(`Cubo ${slot.cardId} foi dissipado pelo impacto.`);
       }
     }
-    const target = npcs.find((n) => n.id === energy.targetNpcId);
-    if (target) {
-      target.hp = Math.max(0, target.hp - damage * 0.5);
-      target.energyAbsorbed += damage * 0.2;
-      target.dissipated = target.hp <= 0;
-    }
+    const net = npcs.find((n) => n.id === energy.netNpcId);
+    if (net) net.exp += damage * 0.1;
     const impact = {
       id: nextImpactId++, kind: "muro", x: energy.x, y: energy.y, z: energy.z,
       power: damage, ttl: 1.6, path: energy.trail.slice()
     };
     impacts.push(impact);
-    eventHistory.push({ kind: "muro", round, attacker: energy.team, targetStructure: structure.id, targetNpc: target ? target.id : null, power: damage, path: impact.path });
+    eventHistory.push({ kind: "muro", round, attacker: energy.team, targetStructure: structure.id, netNpc: energy.netNpcId, power: damage, path: impact.path });
     if (eventHistory.length > 500) eventHistory.shift();
-    pushLog(`IMPACTO no muro ${structure.id}: ${damage.toFixed(1)} de energia; NPC alvo #${target ? target.id : "?"} recebeu ${target ? (damage * 0.5).toFixed(1) : 0} de dissipação. A defesa pode restaurar somente dano de turno anterior.`);
+    pushLog(`IMPACTO no cubo ${structure.id} ${slot ? slot.label : ""}: ${damage.toFixed(1)} de energia dissipada. NPCs de baixo não são alvos; a defesa pode restaurar somente dano de turno anterior.`);
     phase = "defesa";
     if (structure.hp <= 0) {
       phase = "fim";
@@ -541,12 +622,22 @@
 
   function reorganizeDefender() {
     if (!currentEnergy || !currentEnergy.crossedMid || currentEnergy.reorganized) return false;
-    currentEnergy.reorganized = true;
     const defender = 1 - currentEnergy.team;
+    if (!teamLensLinked(defender)) {
+      pushLog("Reorganização bloqueada: posicione a lupa no limite do FOV do emissor defensivo.");
+      return false;
+    }
+    currentEnergy.reorganized = true;
     for (const npc of npcs) {
-      if (npc.team !== defender || npc.role !== "baixo" || npc.dissipated) continue;
-      npc.x += defender === 0 ? 0.4 : -0.4;
-      npc.z = (npc.lane - 0.5) * 2.5;
+      if (npc.team !== defender || npc.role !== "baixo" || npc.item === "lupa" || npc.dissipated) continue;
+      const destination = {
+        x: npc.x + (defender === 0 ? 0.4 : -0.4),
+        y: npc.y,
+        z: (npc.lane - 0.5) * 2.5
+      };
+      if (!npcCanSee(npc, destination)) continue;
+      npc.x = destination.x;
+      npc.z = destination.z;
     }
     pushLog(`Time ${defender === 0 ? "A" : "B"} reorganizou a defesa somente após a energia passar o meio campo.`);
     return true;
@@ -597,7 +688,7 @@
     phase = "preparacao";
     prepStep = 1;
     stageAction = null;
-    selectedTargetId = null;
+    netTarget = null;
     currentEnergy = null;
     positionNPCsForBattle();
     pushLog(`Rodada ${round}: vez do time ${attacker === 0 ? "A" : "B"} atacar; nova preparação de 5 etapas.`);
@@ -641,23 +732,23 @@
 
   function getReport(full) {
     const report = {
-      schema: "wireds-turnos-3d/1",
+      schema: "wireds-turnos-3d/2",
       fase: phase,
       rodada: round,
       atacante: attacker === 0 ? "A" : "B",
       preparacao: `${prepStep}/${PREP_TURNS}`,
-      alvo: selectedTargetId,
+      miraRede: netTarget ? { cubo: netTarget.slot.structure, etiqueta: netTarget.slot.label, ponto: netTarget.point, redeNPC: netTarget.netNpcId } : null,
       energiaAtual: currentEnergy ? {
         poder: currentEnergy.power,
         cruzouMeioCampo: currentEnergy.crossedMid,
         interceptada: currentEnergy.intercepted,
-        alvoNPC: currentEnergy.targetNpcId,
+        redeNPC: currentEnergy.netNpcId,
         trajeto: currentEnergy.path
       } : null,
-      times: teams.map((t) => ({ id: t.id === 0 ? "A" : "B", energia: t.energy })),
+      times: teams.map((t) => ({ id: t.id === 0 ? "A" : "B", energia: t.energy, lupaVinculada: teamLensLinked(t.id) })),
       formulas: getFormulas(),
       estruturas: structures.map((s) => ({ id: s.id, blocos: s.built, hp: s.hp, danoNaRodada: s.damagedRound })),
-      npcs: npcs.map((n) => ({ id: n.id, time: n.team, papel: n.role, hp: n.hp, exp: n.exp, dissipado: n.dissipated })),
+      npcs: npcs.map((n) => ({ id: n.id, time: n.team, papel: n.role, item: n.item, hp: n.hp, exp: n.exp, fovAlcance: effectiveViewRange(n), fovGraus: n.fovAngle, lupaVinculada: n.lensLinked })),
       totais: {
         fichas: blockCards.length,
         eventos: eventHistory.length,
@@ -808,6 +899,24 @@
     }
   }
 
+  function drawFovs(W, H, basis) {
+    for (const npc of npcs) {
+      const range = effectiveViewRange(npc);
+      const half = npc.fovAngle * Math.PI / 360;
+      const base = npc.team === 0 ? 0 : Math.PI;
+      const origin = { x: npc.x, y: 0.06, z: npc.z };
+      const point = (angle, distance) => ({ x: origin.x + Math.cos(angle) * distance, y: 0.06, z: origin.z + Math.sin(angle) * distance });
+      const color = npc.item === "lupa" ? "rgba(192,132,252,0.65)" : (npc.team === 0 ? "rgba(56,189,248,0.42)" : "rgba(251,146,60,0.42)");
+      drawLine(ctx, W, H, origin, point(base - half, range), basis, color, 1);
+      drawLine(ctx, W, H, origin, point(base + half, range), basis, color, 1);
+      for (let i = 0; i < 8; i++) {
+        const a = base - half + (half * 2) * i / 8;
+        const b = base - half + (half * 2) * (i + 1) / 8;
+        drawLine(ctx, W, H, point(a, range), point(b, range), basis, color, 1);
+      }
+    }
+  }
+
   function drawNPC(faces, npc) {
     const color = npc.dissipated ? "#64748b" : (npc.team === 0 ? "#38bdf8" : "#fb923c");
     const y0 = npc.y;
@@ -820,16 +929,18 @@
     addBox(faces, npc.x, y0 + 1.18, npc.z, 0.26, 0.26, 0.26, "#f1c27d");
     addBox(faces, npc.x, y0 + 1.38, npc.z, 0.34, 0.12, 0.34, "#1e293b");
     addBox(faces, npc.x, y0 + 1.31, npc.z, 0.44, 0.04, 0.44, "#1e293b");
+    if (npc.item === "rede") addOcta(faces, npc.x + 0.42, y0 + 1.0, npc.z, 0.18, "#fef08a", "#f59e0b");
+    if (npc.item === "lupa") addOcta(faces, npc.x + 0.42, y0 + 1.0, npc.z, 0.2, "#c084fc", "#f5d0fe");
+    if (npc.item === "emissao") addOcta(faces, npc.x + 0.42, y0 + 1.0, npc.z, 0.16, color, "#fef08a");
   }
 
   function drawEnergy(faces, W, H, basis) {
-    if (phase === "preparacao" && selectedTargetId !== null) {
-      const target = npcs.find((n) => n.id === selectedTargetId);
-      if (target) {
-        addOcta(faces, target.x, target.y + 1, target.z, 0.5, "#fef08a", "#f59e0b");
-        const source = npcs.find((n) => n.team === attacker && n.role === "topo");
-        if (source) drawLine(ctx, W, H, { x: source.x, y: source.y + 1, z: source.z }, { x: target.x, y: target.y + 1, z: target.z }, basis, "rgba(253,224,71,0.65)", 1);
-      }
+    if (netTarget && (phase === "preparacao" || phase === "voo")) {
+      const net = npcs.find((n) => n.id === netTarget.netNpcId);
+      const source = npcs.find((n) => n.team === attacker && n.role === "topo");
+      addOcta(faces, netTarget.point.x, netTarget.point.y, netTarget.point.z, 0.45, "#fef08a", "#f59e0b");
+      if (net) drawLine(ctx, W, H, { x: net.x, y: net.y + 1, z: net.z }, netTarget.point, basis, "rgba(253,224,71,0.65)", 1);
+      if (source) drawLine(ctx, W, H, { x: source.x, y: source.y + 1, z: source.z }, netTarget.point, basis, "rgba(253,224,71,0.35)", 1);
     }
     if (currentEnergy) {
       const energy = currentEnergy;
@@ -849,7 +960,7 @@
     }
   }
 
-  function drawLabels(W, H) {
+  function drawLabels(W, H, basis) {
     ctx.fillStyle = "#94a3b8";
     ctx.font = "10px monospace";
     ctx.textAlign = "center";
@@ -858,14 +969,13 @@
     ctx.fillText(`RODADA ${round} | ${phase.toUpperCase()} | PREPARAÇÃO ${prepStep}/${PREP_TURNS}`, W / 2, 34);
     ctx.fillStyle = "#94a3b8";
     ctx.textAlign = "left";
-    ctx.fillText("Topo: emissor | Baixo: alvo/defesa | Meio campo libera a reação defensiva", 12, H - 12);
-    const target = npcs.find((n) => n.id === selectedTargetId);
-    if (target && phase === "preparacao") {
-      const p = project(W, H, { x: target.x, y: target.y + 1.8, z: target.z }, basis);
+    ctx.fillText("Topo: emissor/FOV | Baixo: rede/lupa | Lupa no limite reorganiza o time", 12, H - 12);
+    if (netTarget && phase === "preparacao") {
+      const p = project(W, H, netTarget.point, basis);
       if (p) {
         ctx.fillStyle = "#fef08a";
         ctx.textAlign = "center";
-        ctx.fillText(`ALVO NPC #${target.id}`, p.x, p.y);
+        ctx.fillText(`REDE → CUBO ${netTarget.slot.structure}`, p.x, p.y - 10);
       }
     }
   }
@@ -877,20 +987,21 @@
     ctx.fillStyle = "#050810";
     ctx.fillRect(0, 0, W, H);
     drawGround(W, H, basis);
+    drawFovs(W, H, basis);
     const faces = [];
     drawStructures(faces);
     for (const npc of npcs) drawNPC(faces, npc);
     drawEnergy(faces, W, H, basis);
     drawFaces(ctx, W, H, faces, basis);
-    drawLabels(W, H);
+    drawLabels(W, H, basis);
   }
 
   function renderStatus() {
     if (phase === "construcao") {
       $("status").innerHTML = `Quadrantes: A ${structures[0].built}/1000 | B ${structures[1].built}/1000 | fichas: ${blockCards.length}`;
     } else if (phase === "preparacao") {
-      const target = npcs.find((n) => n.id === selectedTargetId);
-      $("status").innerHTML = `Rodada ${round} | Atacante ${attacker === 0 ? "A" : "B"} | Preparação ${prepStep}/${PREP_TURNS} | Alvo: ${target ? `NPC #${target.id}` : "a definir"}`;
+      const source = npcs.find((n) => n.team === attacker && n.role === "topo");
+      $("status").innerHTML = `Rodada ${round} | Atacante ${attacker === 0 ? "A" : "B"} | Preparação ${prepStep}/${PREP_TURNS} | Mira: ${netTarget ? `cubo ${netTarget.slot.structure}` : "rede ainda não mira"} | FOV emissor: ${source ? effectiveViewRange(source).toFixed(0) : 0} | Lupa: ${teamLensLinked(attacker) ? "vinculada" : "não posicionada"}`;
     } else if (phase === "voo") {
       $("status").innerHTML = `Energia voando | cruzou meio campo: ${currentEnergy && currentEnergy.crossedMid ? "sim" : "não"} | poder: ${currentEnergy ? currentEnergy.power.toFixed(1) : 0}`;
     } else if (phase === "defesa") {
@@ -921,7 +1032,7 @@
     attacker = 0;
     prepStep = 1;
     stageAction = null;
-    selectedTargetId = null;
+    netTarget = null;
     winner = null;
     nextEntropyId = 1;
     nextEnergyId = 1;
@@ -958,7 +1069,8 @@
   });
   $("btnBuild").addEventListener("click", buildAll);
   $("btnMove").addEventListener("click", moveAttacker);
-  $("btnAim").addEventListener("click", aimTarget);
+  $("btnLens").addEventListener("click", positionLens);
+  $("btnAim").addEventListener("click", aimWithNet);
   $("btnNext").addEventListener("click", advancePrep);
   $("btnReorganize").addEventListener("click", reorganizeDefender);
   $("btnIntercept").addEventListener("click", interceptEnergy);
@@ -971,11 +1083,12 @@
   requestAnimationFrame(loop);
 
   globalThis.__turnos3d = {
-    update, render, reset, buildAll, buildNext, startBattle, moveAttacker, aimTarget, advancePrep,
+    update, render, reset, buildAll, buildNext, startBattle, moveAttacker, positionLens, aimWithNet, advancePrep,
     releaseEnergy, interceptEnergy, reorganizeDefender, restoreCube, endRound, getReport, getFormulas,
+    npcCanSee, effectiveViewRange,
     getPhase: () => phase, getStructures: () => structures, getNpcs: () => npcs, getBlocks: () => blockCards,
     getTeams: () => teams, getRound: () => round, getAttacker: () => attacker, getPrepStep: () => prepStep,
-    getEnergy: () => currentEnergy, getImpacts: () => impacts, getLogs: () => logs, getWinner: () => winner,
+    getEnergy: () => currentEnergy, getNetTarget: () => netTarget, getImpacts: () => impacts, getLogs: () => logs, getWinner: () => winner,
     getEvents: () => eventHistory,
     setRunning: (v) => { running = v; },
     setSpeed: (v) => { speed = v; }
