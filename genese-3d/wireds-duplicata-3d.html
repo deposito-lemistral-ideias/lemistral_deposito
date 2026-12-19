@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Wireds Duplicata 3D // grid 10x10x10 e efeitos</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  #app { max-width: 1200px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 16px; color: #7dd3fc; letter-spacing: 1px; }
+  .panel { background: rgba(10,16,30,0.9); border: 1px solid rgba(148,163,184,0.25); border-radius: 10px; padding: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button {
+    background: rgba(30,41,59,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.35);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: rgba(51,65,85,0.95); }
+  button.active { background: #0284c7; border-color: #38bdf8; }
+  .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
+  .help { font-size: 11px; color: #94a3b8; }
+  #log div { margin-bottom: 3px; font-size: 11px; }
+  .ok { color: #4ade80; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>WIREDS DUPLICATA 3D // longitude x latitude x tamanho (10x10x10)</h1>
+  <div class="panel row">
+    <button id="btnPlay">Iniciar idle</button>
+    <button data-speed="1" class="active">1x</button>
+    <button data-speed="2">2x</button>
+    <button data-speed="4">4x</button>
+    <button id="btnReset">Reset</button>
+  </div>
+  <div class="maps">
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">FRAME A // GRID 10x10x10 — NPCs 3D empilham itens-funcao (cada camada = fileira)</div>
+      <canvas id="cvA" width="640" height="480"></canvas>
+    </div>
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">FRAME B // DUPLICATA — itens de efeito quando 3 camadas alinham ativador+efeito</div>
+      <canvas id="cvB" width="640" height="480"></canvas>
+    </div>
+  </div>
+  <div class="panel help" id="status"></div>
+  <div class="panel" id="log"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const N = 10;
+  const WIRED_CODES = ["B1","C2","D3","F4","G5","H6","J7","K8","L9","M10","N11","P12","Q13","R14","S15","T16","V17","W18","X19","Y20","Z21","B22","C23","D24","F25","G26","H27","J28"];
+  const KINDS = ["ativar", "efeito", "condicao"];
+  const SHAPES = ["retangular", "quadrada", "losango"];
+  const NPC_COLORS = ["#38bdf8", "#4ade80", "#facc15"];
+  const NEAR_CLIP = 0.25;
+
+  const $ = (id) => document.getElementById(id);
+  const cvA = $("cvA");
+  const cvB = $("cvB");
+  const ctxA = cvA.getContext("2d");
+  const ctxB = cvB.getContext("2d");
+
+  let items = [];
+  let effects = [];
+  let npcs = [];
+  let logs = [];
+  let occupancy = new Set();
+  let cooldown = {};
+  let running = false;
+  let speed = 1;
+  let simTime = 0;
+  let camYaw = 0.7;
+  let nextItemId = 1;
+  let nextEffectId = 1;
+
+  const key = (x, y, z) => `${x},${y},${z}`;
+  const wx = (x) => x - (N - 1) / 2;
+  const wz = (z) => z - (N - 1) / 2;
+  const wy = (y) => y + 0.5;
+
+  function pushLog(text) {
+    logs.unshift(text);
+    if (logs.length > 30) logs.pop();
+    $("log").innerHTML = logs.slice(0, 8).map((l) => `<div>${l}</div>`).join("");
+  }
+
+  function randomSpec() {
+    return {
+      kind: KINDS[Math.floor(Math.random() * KINDS.length)],
+      shape: SHAPES[Math.floor(Math.random() * SHAPES.length)],
+      color: `hsl(${Math.floor(Math.random() * 360)},70%,55%)`,
+      code: WIRED_CODES[Math.floor(Math.random() * WIRED_CODES.length)]
+    };
+  }
+
+  function randomEmptyCell() {
+    for (let t = 0; t < 60; t++) {
+      const x = Math.floor(Math.random() * N);
+      const y = Math.floor(Math.random() * N);
+      const z = Math.floor(Math.random() * N);
+      if (!occupancy.has(key(x, y, z))) return { x, y, z };
+    }
+    return null;
+  }
+
+  function placeItem(x, y, z, spec) {
+    if (occupancy.has(key(x, y, z))) return null;
+    const item = {
+      id: nextItemId++, x, y, z,
+      kind: spec.kind, shape: spec.shape, color: spec.color, code: spec.code,
+      glow: 1, aligned: false
+    };
+    items.push(item);
+    occupancy.add(key(x, y, z));
+    pushLog(`Item #${item.id} empilhado em [${x}][${z}][${y}] ${item.kind}/${item.code}.`);
+    checkAlignment(x, z);
+    return item;
+  }
+
+  function checkAlignment(x, z) {
+    const col = items.filter((it) => it.x === x && it.z === z);
+    const layers = new Set(col.map((it) => it.y));
+    const hasActivator = col.some((it) => it.kind === "ativar");
+    const hasEffect = col.some((it) => it.kind === "efeito");
+    if (layers.size < 3 || !hasActivator || !hasEffect) return;
+    const k = `${x},${z}`;
+    if (simTime < (cooldown[k] || 0)) return;
+    cooldown[k] = simTime + 5;
+    const eff = col.find((it) => it.kind === "efeito");
+    const slot = effects.filter((e) => e.x === x && e.z === z).length;
+    const effect = {
+      id: nextEffectId++, code: eff.code, color: eff.color, shape: eff.shape,
+      x, z, slot, layers: [...layers]
+    };
+    effects.push(effect);
+    col.forEach((it) => { it.aligned = true; });
+    pushLog(`ALINHAMENTO de ${layers.size} camadas em [${x}][${z}] com ativador+efeito -> item E${effect.id} (${eff.code}) generado na duplicata.`);
+  }
+
+  function makeNPC(i) {
+    return {
+      id: i,
+      color: NPC_COLORS[i],
+      x: (Math.random() - 0.5) * 8,
+      z: (Math.random() - 0.5) * 8,
+      target: null,
+      wait: Math.random()
+    };
+  }
+
+  function updateNPCs(dt) {
+    for (const npc of npcs) {
+      if (npc.wait > 0) {
+        npc.wait -= dt;
+        continue;
+      }
+      if (!npc.target) {
+        const cell = randomEmptyCell();
+        if (!cell) { npc.wait = 1; continue; }
+        npc.target = cell;
+      }
+      const tx = wx(npc.target.x);
+      const tz = wz(npc.target.z);
+      const dx = tx - npc.x;
+      const dz = tz - npc.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.3) {
+        placeItem(npc.target.x, npc.target.y, npc.target.z, randomSpec());
+        npc.target = null;
+        npc.wait = 0.4 + Math.random() * 0.8;
+      } else {
+        npc.x += dx / dist * 2.2 * dt;
+        npc.z += dz / dist * 2.2 * dt;
+      }
+    }
+  }
+
+  function update(dt) {
+    if (!running) return;
+    const sdt = dt * speed;
+    simTime += sdt;
+    camYaw += sdt * 0.05;
+    for (const it of items) it.glow = Math.max(0, it.glow - sdt);
+    updateNPCs(sdt);
+  }
+
+  function makeBasis() {
+    const pitch = 0.6;
+    const dist = 20;
+    const sx = Math.sin(camYaw) * Math.cos(pitch);
+    const sy = Math.sin(pitch);
+    const sz = Math.cos(camYaw) * Math.cos(pitch);
+    const pos = { x: sx * dist, y: 5 + sy * dist, z: sz * dist };
+    const target = { x: 0, y: 4, z: 0 };
+    const fx = target.x - pos.x;
+    const fy = target.y - pos.y;
+    const fz = target.z - pos.z;
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    const forward = { x: fx / fl, y: fy / fl, z: fz / fl };
+    const rx = -forward.z;
+    const ry = 0;
+    const rz = forward.x;
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    const right = { x: rx / rl, y: ry / rl, z: rz / rl };
+    const up = {
+      x: right.y * forward.z - right.z * forward.y,
+      y: right.z * forward.x - right.x * forward.z,
+      z: right.x * forward.y - right.y * forward.x
+    };
+    return { pos, right, up, forward };
+  }
+
+  function toCam(p, basis) {
+    const dx = p.x - basis.pos.x;
+    const dy = p.y - basis.pos.y;
+    const dz = p.z - basis.pos.z;
+    return {
+      x: dx * basis.right.x + dy * basis.right.y + dz * basis.right.z,
+      y: dx * basis.up.x + dy * basis.up.y + dz * basis.up.z,
+      z: dx * basis.forward.x + dy * basis.forward.y + dz * basis.forward.z
+    };
+  }
+
+  function project(W, H, p, basis) {
+    const cp = toCam(p, basis);
+    if (cp.z <= NEAR_CLIP) return null;
+    const fov = Math.min(W, H) * 0.85;
+    return { x: W * 0.5 + (cp.x / cp.z) * fov, y: H * 0.5 - (cp.y / cp.z) * fov, z: cp.z };
+  }
+
+  function drawLine(ctx, W, H, a, b, basis, stroke, width) {
+    const pa = toCam(a, basis);
+    const pb = toCam(b, basis);
+    if (pa.z < NEAR_CLIP || pb.z < NEAR_CLIP) return;
+    const fov = Math.min(W, H) * 0.85;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width || 1;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5 + (pa.x / pa.z) * fov, H * 0.5 - (pa.y / pa.z) * fov);
+    ctx.lineTo(W * 0.5 + (pb.x / pb.z) * fov, H * 0.5 - (pb.y / pb.z) * fov);
+    ctx.stroke();
+  }
+
+  function addBox(faces, basis, cx, cy, cz, sx, sy, sz, fill, stroke) {
+    const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+    const corners = [
+      { x: cx - hx, y: cy - hy, z: cz - hz }, { x: cx + hx, y: cy - hy, z: cz - hz },
+      { x: cx + hx, y: cy - hy, z: cz + hz }, { x: cx - hx, y: cy - hy, z: cz + hz },
+      { x: cx - hx, y: cy + hy, z: cz - hz }, { x: cx + hx, y: cy + hy, z: cz - hz },
+      { x: cx + hx, y: cy + hy, z: cz + hz }, { x: cx - hx, y: cy + hy, z: cz + hz }
+    ];
+    const quads = [[4, 5, 6, 7], [0, 3, 7, 4], [1, 2, 6, 5], [3, 2, 6, 7], [0, 1, 5, 4]];
+    for (const q of quads) {
+      faces.push({ pts: q.map((i) => corners[i]), color: fill, stroke: stroke || null });
+    }
+  }
+
+  function addOcta(faces, basis, cx, cy, cz, r, fill, stroke) {
+    const top = { x: cx, y: cy + r, z: cz };
+    const bottom = { x: cx, y: cy - r, z: cz };
+    const eq = [
+      { x: cx + r, y: cy, z: cz }, { x: cx, y: cy, z: cz + r },
+      { x: cx - r, y: cy, z: cz }, { x: cx, y: cy, z: cz - r }
+    ];
+    for (let i = 0; i < 4; i++) {
+      const a = eq[i];
+      const b = eq[(i + 1) % 4];
+      faces.push({ pts: [top, a, b], color: fill, stroke: stroke || null });
+      faces.push({ pts: [bottom, b, a], color: fill, stroke: stroke || null });
+    }
+  }
+
+  function drawFaces(ctx, W, H, faces, basis) {
+    const projected = [];
+    for (const f of faces) {
+      const pts = f.pts.map((p) => project(W, H, p, basis));
+      if (pts.some((p) => !p)) continue;
+      projected.push({ pts, color: f.color, stroke: f.stroke, z: pts.reduce((a, p) => a + p.z, 0) / pts.length });
+    }
+    projected.sort((a, b) => b.z - a.z);
+    for (const f of projected) {
+      ctx.beginPath();
+      ctx.moveTo(f.pts[0].x, f.pts[0].y);
+      for (let i = 1; i < f.pts.length; i++) ctx.lineTo(f.pts[i].x, f.pts[i].y);
+      ctx.closePath();
+      ctx.fillStyle = f.color;
+      ctx.fill();
+      if (f.stroke) {
+        ctx.strokeStyle = f.stroke;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawGridWire(ctx, W, H, basis) {
+    const h = N / 2;
+    for (let i = 0; i <= N; i++) {
+      const p = -h + i;
+      drawLine(ctx, W, H, { x: -h, y: 0, z: p }, { x: h, y: 0, z: p }, basis, "rgba(148,163,184,0.15)", 1);
+      drawLine(ctx, W, H, { x: p, y: 0, z: -h }, { x: p, y: 0, z: h }, basis, "rgba(148,163,184,0.15)", 1);
+    }
+    const corners = [
+      { x: -h, y: 0, z: -h }, { x: h, y: 0, z: -h }, { x: h, y: 0, z: h }, { x: -h, y: 0, z: h }
+    ];
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i];
+      const b = corners[(i + 1) % 4];
+      drawLine(ctx, W, H, a, b, basis, "rgba(125,211,252,0.5)", 1.5);
+      drawLine(ctx, W, H, a, { x: a.x, y: N, z: a.z }, basis, "rgba(125,211,252,0.35)", 1.5);
+      drawLine(ctx, W, H, { x: a.x, y: N, z: a.z }, { x: b.x, y: N, z: b.z }, basis, "rgba(125,211,252,0.35)", 1.5);
+    }
+  }
+
+  function drawItem(faces, basis, it, ox, oy, oz) {
+    const cx = wx(it.x) + (ox || 0);
+    const cy = (oy !== undefined ? oy : wy(it.y));
+    const cz = wz(it.z) + (oz || 0);
+    const stroke = it.aligned ? "#fef08a" : "rgba(0,0,0,0.4)";
+    if (it.shape === "losango") {
+      addOcta(faces, basis, cx, cy, cz, 0.45, it.color, stroke);
+    } else if (it.shape === "quadrada") {
+      addBox(faces, basis, cx, cy, cz, 0.6, 0.6, 0.6, it.color, stroke);
+    } else {
+      addBox(faces, basis, cx, cy, cz, 0.8, 0.4, 0.5, it.color, stroke);
+    }
+  }
+
+  function drawNPC(faces, basis, npc, moving) {
+    const y0 = N;
+    const swing = moving ? Math.sin(simTime * 8 + npc.id) * 0.14 : 0;
+    addBox(faces, basis, npc.x + swing, y0 + 0.22, npc.z, 0.13, 0.44, 0.13, "#334155");
+    addBox(faces, basis, npc.x - swing, y0 + 0.22, npc.z, 0.13, 0.44, 0.13, "#334155");
+    addBox(faces, basis, npc.x, y0 + 0.72, npc.z, 0.42, 0.56, 0.26, npc.color);
+    addBox(faces, basis, npc.x + 0.28, y0 + 0.85, npc.z, 0.1, 0.5, 0.1, npc.color);
+    addBox(faces, basis, npc.x - 0.28, y0 + 0.85, npc.z, 0.1, 0.5, 0.1, npc.color);
+    addBox(faces, basis, npc.x, y0 + 1.18, npc.z, 0.26, 0.26, 0.26, "#f1c27d");
+    addBox(faces, basis, npc.x, y0 + 1.38, npc.z, 0.34, 0.12, 0.34, "#1e293b");
+    addBox(faces, basis, npc.x, y0 + 1.31, npc.z, 0.44, 0.04, 0.44, "#1e293b");
+  }
+
+  function renderA() {
+    const W = cvA.width;
+    const H = cvA.height;
+    const basis = makeBasis();
+    ctxA.fillStyle = "#050810";
+    ctxA.fillRect(0, 0, W, H);
+    drawGridWire(ctxA, W, H, basis);
+    const faces = [];
+    for (const it of items) drawItem(faces, basis, it);
+    for (const npc of npcs) drawNPC(faces, basis, npc, npc.target !== null);
+    drawFaces(ctxA, W, H, faces, basis);
+    ctxA.fillStyle = "#94a3b8";
+    ctxA.font = "11px monospace";
+    ctxA.textAlign = "left";
+    ctxA.fillText("LONGITUDE (x) | LATITUDE (z) | TAMANHO/ALTURA (y, camadas)", 12, H - 12);
+  }
+
+  function renderB() {
+    const W = cvB.width;
+    const H = cvB.height;
+    const basis = makeBasis();
+    ctxB.fillStyle = "#050810";
+    ctxB.fillRect(0, 0, W, H);
+    drawGridWire(ctxB, W, H, basis);
+    const faces = [];
+    for (const e of effects) {
+      drawItem(faces, basis, { x: e.x, y: 0, z: e.z, shape: e.shape, color: e.color, aligned: true }, 0, N + 1 + e.slot * 0.9, 0);
+    }
+    drawFaces(ctxB, W, H, faces, basis);
+    ctxB.fillStyle = "#94a3b8";
+    ctxB.font = "11px monospace";
+    ctxB.textAlign = "left";
+    if (effects.length === 0) {
+      ctxB.fillText("Nenhum efeito ainda: alinhe 3 camadas com ativador+efeito no Frame A.", 12, H - 12);
+    } else {
+      ctxB.fillText(`Itens de efeito na duplicata: ${effects.length}`, 12, H - 12);
+    }
+  }
+
+  function renderStatus() {
+    $("status").innerHTML = `Itens no grid: ${items.length} | Efeitos na duplicata: <span class="ok">${effects.length}</span> | NPCs: ${npcs.length}`;
+  }
+
+  function render() {
+    renderA();
+    renderB();
+    renderStatus();
+  }
+
+  function reset() {
+    items = [];
+    effects = [];
+    occupancy = new Set();
+    cooldown = {};
+    npcs = [0, 1, 2].map(makeNPC);
+    logs = [];
+    nextItemId = 1;
+    nextEffectId = 1;
+    simTime = 0;
+    running = false;
+    $("btnPlay").textContent = "Iniciar idle";
+    pushLog("Grid 10x10x10 pronto. NPCs comecam a empilhar funcoes em idle.");
+    render();
+  }
+
+  let lastFrame = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastFrame) * 0.001);
+    lastFrame = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  $("btnPlay").addEventListener("click", () => {
+    running = !running;
+    $("btnPlay").textContent = running ? "Pausar idle" : "Iniciar idle";
+    $("btnPlay").classList.toggle("active", running);
+  });
+  document.querySelectorAll("[data-speed]").forEach((b) => {
+    b.addEventListener("click", () => {
+      speed = Number(b.dataset.speed);
+      document.querySelectorAll("[data-speed]").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+    });
+  });
+  $("btnReset").addEventListener("click", reset);
+
+  reset();
+  requestAnimationFrame(loop);
+
+  globalThis.__d3 = {
+    update, render, placeItem, checkAlignment, reset,
+    getItems: () => items, getEffects: () => effects, getNpcs: () => npcs, getLogs: () => logs,
+    setRunning: (v) => { running = v; },
+    setSpeed: (v) => { speed = v; }
+  };
+})();
+</script>
+</body>
+</html>
