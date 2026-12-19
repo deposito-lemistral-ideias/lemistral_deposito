@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Wireds Duplicata // Perimeter automativo idle</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  #app { max-width: 1100px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 16px; color: #7dd3fc; letter-spacing: 1px; }
+  .panel { background: rgba(10,16,30,0.9); border: 1px solid rgba(148,163,184,0.25); border-radius: 10px; padding: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button {
+    background: rgba(30,41,59,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.35);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: rgba(51,65,85,0.95); }
+  button.active { background: #0284c7; border-color: #38bdf8; }
+  .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
+  .help { font-size: 11px; color: #94a3b8; }
+  #log div { margin-bottom: 3px; font-size: 11px; }
+  .ok { color: #4ade80; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>WIREDS DUPLICATA // perimetro original + duplicata com funcoes automaticas idle</h1>
+  <div class="panel row">
+    <button id="btnPlay">Iniciar idle</button>
+    <button data-speed="1" class="active">1x</button>
+    <button data-speed="2">2x</button>
+    <button data-speed="4">4x</button>
+    <button id="btnRegen">Nova duplicata (10 itens)</button>
+    <button id="btnReset">Reset</button>
+  </div>
+  <div class="maps">
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">MAPA ORIGINAL // perímetro inicial — NPCs movendo e empilhando funções em modo idle</div>
+      <canvas id="cvOriginal" width="520" height="360"></canvas>
+    </div>
+    <div class="panel">
+      <div class="help" style="margin-bottom:6px;">DUPLICATA // 10 itens aleatórios no perímetro (forma + cor + função)</div>
+      <canvas id="cvDup" width="520" height="360"></canvas>
+    </div>
+  </div>
+  <div class="panel help" id="status"></div>
+  <div class="panel" id="log"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const WIRED_CODES = ["B1","C2","D3","F4","G5","H6","J7","K8","L9","M10","N11","P12","Q13","R14","S15","T16","V17","W18","X19","Y20","Z21","B22","C23","D24","F25","G26","H27","J28"];
+  const REPETITION_TYPES = [4, 13, 14];
+  const SHAPES = ["retangular", "quadrada", "losango"];
+  const KINDS = ["ativar", "efeito", "condicao"];
+  const NPC_COLORS = ["#38bdf8", "#4ade80", "#facc15"];
+
+  const $ = (id) => document.getElementById(id);
+  const cvO = $("cvOriginal");
+  const cvD = $("cvDup");
+  const ctxO = cvO.getContext("2d");
+  const ctxD = cvD.getContext("2d");
+
+  let items = [];
+  let mobs = [];
+  let npcs = [];
+  let logs = [];
+  let running = false;
+  let speed = 1;
+  let nextMobId = 1;
+  let nextItemId = 1;
+
+  function wiredColor(i, alpha) {
+    return `hsla(${(i * 47) % 360},70%,55%,${alpha === undefined ? 1 : alpha})`;
+  }
+
+  function pushLog(text) {
+    logs.unshift(text);
+    if (logs.length > 30) logs.pop();
+    renderLog();
+  }
+
+  function renderLog() {
+    $("log").innerHTML = logs.slice(0, 8).map((l) => `<div>${l}</div>`).join("");
+  }
+
+  function perimeterPoint(cx, cy, hw, hh, t) {
+    const P = 4 * (hw + hh);
+    let d = ((t % 1) + 1) % 1 * P;
+    if (d < 2 * hw) return { x: cx - hw + d, y: cy - hh };
+    d -= 2 * hw;
+    if (d < 2 * hh) return { x: cx + hw, y: cy - hh + d };
+    d -= 2 * hh;
+    if (d < 2 * hw) return { x: cx + hw - d, y: cy + hh };
+    d -= 2 * hw;
+    return { x: cx - hw, y: cy + hh - d };
+  }
+
+  function regenerate() {
+    items = [];
+    nextItemId = 1;
+    for (let i = 0; i < 10; i++) {
+      items.push({
+        id: "I" + nextItemId++,
+        t: Math.random(),
+        shape: SHAPES[Math.floor(Math.random() * SHAPES.length)],
+        color: `hsl(${Math.floor(Math.random() * 360)},70%,55%)`,
+        kind: KINDS[Math.floor(Math.random() * KINDS.length)],
+        code: WIRED_CODES[Math.floor(Math.random() * WIRED_CODES.length)],
+        associatedTo: null
+      });
+    }
+    pushLog("Nova duplicata gerada: 10 itens aleatórios no perímetro.");
+  }
+
+  function makeNPC(i) {
+    return {
+      id: i,
+      color: NPC_COLORS[i],
+      x: 60 + Math.random() * 400,
+      y: 60 + Math.random() * 240,
+      tx: 60 + Math.random() * 400,
+      ty: 60 + Math.random() * 240,
+      stackTimer: 1 + Math.random() * 2
+    };
+  }
+
+  function makeMob(type) {
+    return {
+      id: nextMobId++,
+      type,
+      stackTime: 0,
+      direction: null,
+      posT: Math.random(),
+      traveled: 0,
+      loops: 0,
+      trail: []
+    };
+  }
+
+  function stackEvent(npc) {
+    if (mobs.length >= 8) return;
+    const repetition = Math.random() < 0.4;
+    const type = repetition
+      ? REPETITION_TYPES[Math.floor(Math.random() * REPETITION_TYPES.length)]
+      : Math.floor(Math.random() * WIRED_CODES.length);
+    const mob = makeMob(type);
+    mobs.push(mob);
+    pushLog(`NPC ${npc.id} empilhou função ${WIRED_CODES[type]} no mob #${mob.id} (idle).`);
+  }
+
+  function updateNPCs(dt) {
+    for (const npc of npcs) {
+      const dx = npc.tx - npc.x;
+      const dy = npc.ty - npc.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 6) {
+        npc.tx = 60 + Math.random() * 400;
+        npc.ty = 60 + Math.random() * 240;
+      } else {
+        npc.x += dx / dist * 40 * dt;
+        npc.y += dy / dist * 40 * dt;
+      }
+      npc.stackTimer -= dt;
+      if (npc.stackTimer <= 0) {
+        npc.stackTimer = 1.5 + Math.random() * 2;
+        stackEvent(npc);
+      }
+    }
+  }
+
+  function update(dt) {
+    if (!running) return;
+    const sdt = dt * speed;
+    updateNPCs(sdt);
+
+    for (const mob of mobs) mob.stackTime += sdt;
+
+    for (const mob of mobs) {
+      const repetition = REPETITION_TYPES.includes(mob.type);
+      if (!repetition || mob.stackTime < 2) continue;
+
+      if (mob.direction === null) {
+        const item = items.find((it) => it.associatedTo === null);
+        if (!item) continue;
+        mob.direction = mob.id % 2 === 0 ? "esquerda" : "direita";
+        item.associatedTo = mob.id;
+        pushLog(`Direção nova gravada: mob #${mob.id} -> ${mob.direction} | item ${item.id} (${item.shape}/${item.kind}/${item.code}) associado.`);
+      } else {
+        const sign = mob.direction === "direita" ? 1 : -1;
+        const delta = sign * 0.06 * sdt;
+        mob.posT = (mob.posT + delta + 1) % 1;
+        mob.traveled += Math.abs(delta);
+        mob.trail.push(mob.posT);
+        if (mob.trail.length > 60) mob.trail.shift();
+        if (mob.traveled >= 1) {
+          mob.traveled -= 1;
+          mob.loops += 1;
+          pushLog(`CICLO/LOOP COMPLETO do mob #${mob.id} (${mob.loops} volta(s) no sentido ${mob.direction}).`);
+        }
+      }
+    }
+  }
+
+  function drawPerimeterBase(ctx, W, H, title) {
+    ctx.fillStyle = "#050810";
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(60, 60, W - 120, H - 120);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(title, 60, 40);
+  }
+
+  function drawItemShape(ctx, item, p) {
+    ctx.fillStyle = item.color;
+    if (item.shape === "retangular") {
+      ctx.fillRect(p.x - 11, p.y - 6, 22, 12);
+    } else if (item.shape === "quadrada") {
+      ctx.fillRect(p.x - 8, p.y - 8, 16, 16);
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 10);
+      ctx.lineTo(p.x + 10, p.y);
+      ctx.lineTo(p.x, p.y + 10);
+      ctx.lineTo(p.x - 10, p.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (item.associatedTo !== null) {
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(p.x - 14, p.y - 14, 28, 28);
+      ctx.fillStyle = "#fef08a";
+      ctx.font = "9px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`#${item.associatedTo}`, p.x, p.y + 24);
+    }
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "9px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(item.code, p.x, p.y - 14);
+  }
+
+  function renderOriginal() {
+    const W = cvO.width;
+    const H = cvO.height;
+    drawPerimeterBase(ctxO, W, H, "ORIGINAL // NPCs em idle");
+    for (const npc of npcs) {
+      ctxO.fillStyle = npc.color;
+      ctxO.beginPath();
+      ctxO.arc(npc.x, npc.y, 8, 0, Math.PI * 2);
+      ctxO.fill();
+      ctxO.fillStyle = "#0b1220";
+      ctxO.font = "10px monospace";
+      ctxO.textAlign = "center";
+      ctxO.fillText("N" + npc.id, npc.x, npc.y + 3);
+    }
+    ctxO.fillStyle = "#94a3b8";
+    ctxO.font = "10px monospace";
+    ctxO.textAlign = "left";
+    ctxO.fillText(`mobs empilhados: ${mobs.length}`, 60, H - 30);
+  }
+
+  function renderDuplicate() {
+    const W = cvD.width;
+    const H = cvD.height;
+    const cx = W / 2;
+    const cy = H / 2;
+    const hw = W / 2 - 60;
+    const hh = H / 2 - 60;
+    drawPerimeterBase(ctxD, W, H, "DUPLICATA // perímetro duplicado");
+
+    for (const item of items) {
+      drawItemShape(ctxD, item, perimeterPoint(cx, cy, hw, hh, item.t));
+    }
+
+    for (const mob of mobs) {
+      if (mob.direction === null) continue;
+      ctxD.strokeStyle = wiredColor(mob.type, 0.5);
+      ctxD.lineWidth = 1.5;
+      ctxD.beginPath();
+      mob.trail.forEach((t, i) => {
+        const p = perimeterPoint(cx, cy, hw, hh, t);
+        if (i === 0) ctxD.moveTo(p.x, p.y);
+        else ctxD.lineTo(p.x, p.y);
+      });
+      ctxD.stroke();
+      const p = perimeterPoint(cx, cy, hw, hh, mob.posT);
+      ctxD.fillStyle = wiredColor(mob.type);
+      ctxD.beginPath();
+      ctxD.arc(p.x, p.y, 8, 0, Math.PI * 2);
+      ctxD.fill();
+      ctxD.fillStyle = "#0b1220";
+      ctxD.font = "10px monospace";
+      ctxD.textAlign = "center";
+      ctxD.fillText("#" + mob.id, p.x, p.y + 3);
+      ctxD.fillStyle = "#fef08a";
+      ctxD.font = "12px monospace";
+      ctxD.fillText(mob.direction === "direita" ? "→" : "←", p.x, p.y - 14);
+    }
+
+    const associated = items.filter((it) => it.associatedTo !== null).length;
+    const loops = mobs.reduce((a, m) => a + m.loops, 0);
+    ctxD.fillStyle = "#94a3b8";
+    ctxD.font = "10px monospace";
+    ctxD.textAlign = "left";
+    ctxD.fillText(`associados: ${associated}/10 | loops: ${loops}`, 60, H - 30);
+  }
+
+  function renderStatus() {
+    const associated = items.filter((it) => it.associatedTo !== null).length;
+    const directed = mobs.filter((m) => m.direction !== null).length;
+    const loops = mobs.reduce((a, m) => a + m.loops, 0);
+    $("status").innerHTML = `Itens associados: <span class="ok">${associated}/10</span> | Direções gravadas: ${directed} | Loops completos: ${loops} | Mobs: ${mobs.length}`;
+  }
+
+  function render() {
+    renderOriginal();
+    renderDuplicate();
+    renderStatus();
+  }
+
+  function reset() {
+    mobs = [];
+    npcs = [0, 1, 2].map(makeNPC);
+    logs = [];
+    nextMobId = 1;
+    running = false;
+    regenerate();
+    $("btnPlay").textContent = "Iniciar idle";
+    render();
+  }
+
+  let lastFrame = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastFrame) * 0.001);
+    lastFrame = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  $("btnPlay").addEventListener("click", () => {
+    running = !running;
+    $("btnPlay").textContent = running ? "Pausar idle" : "Iniciar idle";
+    $("btnPlay").classList.toggle("active", running);
+  });
+  document.querySelectorAll("[data-speed]").forEach((b) => {
+    b.addEventListener("click", () => {
+      speed = Number(b.dataset.speed);
+      document.querySelectorAll("[data-speed]").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+    });
+  });
+  $("btnRegen").addEventListener("click", regenerate);
+  $("btnReset").addEventListener("click", reset);
+
+  reset();
+  requestAnimationFrame(loop);
+
+  globalThis.__duplicata = {
+    update, render, regenerate, reset,
+    getItems: () => items, getMobs: () => mobs, getLogs: () => logs,
+    setRunning: (v) => { running = v; },
+    setSpeed: (v) => { speed = v; }
+  };
+})();
+</script>
+</body>
+</html>
