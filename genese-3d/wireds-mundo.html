@@ -32,6 +32,7 @@
   <h1>WIREDS TURNOS 3D // quadrantes, FOV, rede e defesa reativa</h1>
   <div class="panel row">
     <button id="btnPlay">Iniciar</button>
+    <button id="btnAuto">Auto/Idle</button>
     <button data-speed="1" class="active">1x</button>
     <button data-speed="2">2x</button>
     <button data-speed="4">4x</button>
@@ -44,7 +45,7 @@
     <button id="btnIntercept">Interceptar energia</button>
     <button id="btnRestore">Restaurar cubo</button>
     <button id="btnEnd">Encerrar turno</button>
-    <button id="btnReport">Relatório</button>
+    <button id="btnReport">Backup</button>
     <button id="btnReset">Reset</button>
   </div>
   <div class="layout">
@@ -53,7 +54,7 @@
       <canvas id="cv" width="900" height="560"></canvas>
     </div>
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">RELATÓRIO // rodada, preparação, miras, FOV, energia e fichas</div>
+      <div class="help" style="margin-bottom:6px;">BACKUP // JSON e TXT automáticos somente no despejo de memória ou no fim do jogo</div>
       <pre id="report"></pre>
     </div>
   </div>
@@ -72,6 +73,8 @@
   const STRUCTURE_X = 14;
   const FIELD_X = 8;
   const NEAR_CLIP = 0.25;
+  const MEMORY_LIMIT_BYTES = 4 * 1024 * 1024;
+  const BACKUP_KEY = "wireds-turnos-3d-backup-v2";
   const ELEMENTS = ["ar", "fogo", "agua", "terra", "ether"];
   const ELEMENT_COLORS = { ar: "#7dd3fc", fogo: "#fb923c", agua: "#38bdf8", terra: "#a3e635", ether: "#c084fc" };
   const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
@@ -104,6 +107,15 @@
   let nextEntropyId = 1;
   let nextEnergyId = 1;
   let nextImpactId = 1;
+  let autoPilot = false;
+  let autoRestart = true;
+  let autoTimer = 0;
+  let restartTimer = 0;
+  let backupInProgress = false;
+  let generation = 1;
+  let lastBackup = null;
+  let memoryCheckCounter = 0;
+  let memoryCooldown = 0;
 
   function coordText(p) {
     return `[${p.x}][${p.y}][${p.z}][${p.w}]`;
@@ -310,9 +322,9 @@
     stageAction = null;
     netTarget = null;
     currentEnergy = null;
-    running = false;
+    running = autoPilot;
     positionNPCsForBattle();
-    $("btnPlay").textContent = "Iniciar";
+    $("btnPlay").textContent = running ? "Pausar" : "Iniciar";
     pushLog("Quadrantes concluídos: NPCs de topo estão em cima dos cubos; início da rodada 1 com 5 etapas de preparação.");
     renderReport();
   }
@@ -561,6 +573,7 @@
     phase = "defesa";
     if (structure.hp <= 0) {
       phase = "fim";
+      restartTimer = 2;
       winner = energy.team === 0 ? "B" : "A";
       pushLog(`Fim de jogo: muro ${structure.id} destruído. Vencedor: ${winner}.`);
     }
@@ -681,6 +694,7 @@
     if (phase !== "defesa" || (currentEnergy && currentEnergy.active)) return false;
     if (structures[0].hp <= 0 || structures[1].hp <= 0) {
       phase = "fim";
+      restartTimer = 2;
       return false;
     }
     round++;
@@ -696,13 +710,84 @@
     return true;
   }
 
+  function setAutoPilot(value) {
+    autoPilot = Boolean(value);
+    autoTimer = 0;
+    if (autoPilot) {
+      running = true;
+      $("btnPlay").textContent = "Pausar";
+    }
+    $("btnAuto").textContent = autoPilot ? "Auto: ligado" : "Auto/Idle";
+    $("btnAuto").classList.toggle("active", autoPilot);
+  }
+
+  function updateAutoPilot(dt) {
+    if (!autoPilot) return;
+    autoTimer -= dt;
+    if (autoTimer > 0) return;
+    autoTimer = 0.35;
+    if (phase === "preparacao") {
+      if (stageAction) {
+        advancePrep();
+        return;
+      }
+      if (!teamLensLinked(attacker)) {
+        positionLens();
+        return;
+      }
+      if (!netTarget) {
+        if (!aimWithNet()) advancePrep();
+        return;
+      }
+      if (prepStep < PREP_TURNS) {
+        advancePrep();
+        return;
+      }
+      releaseEnergy();
+      return;
+    }
+    if (phase !== "defesa" || !currentEnergy || !currentEnergy.crossedMid) return;
+    const defender = 1 - attacker;
+    if (!currentEnergy.reorganized) {
+      if (!teamLensLinked(defender)) positionLens();
+      else reorganizeDefender();
+      return;
+    }
+    if (currentEnergy.active && !currentEnergy.intercepted) {
+      interceptEnergy();
+      return;
+    }
+    if (!currentEnergy.active) {
+      const cube = structures[defender];
+      if (!currentEnergy.restored && cube.hp < cube.maxHp && cube.damagedRound !== round && teams[defender].energy >= RESTORE_COST) {
+        restoreCube();
+        return;
+      }
+      endRound();
+    }
+  }
+
   function update(dt) {
+    if (checkMemory(false)) return;
+    if (phase === "fim") {
+      if (autoRestart) {
+        restartTimer -= dt;
+        if (restartTimer <= 0) dumpAndRestart("fim");
+      }
+      return;
+    }
+    if (autoPilot && !running) {
+      running = true;
+      $("btnPlay").textContent = "Pausar";
+    }
     if (!running) return;
     const sdt = dt * speed;
     simTime += sdt;
     camYaw += sdt * 0.025;
     if (phase === "construcao") updateConstruction(sdt);
     else if (phase === "voo" || phase === "defesa") updateEnergy(sdt);
+    updateAutoPilot(dt);
+    checkMemory(false);
   }
 
   function getFormulas() {
@@ -761,8 +846,234 @@
     return report;
   }
 
+  function serializeState() {
+    return {
+      phase, round, attacker, prepStep, stageAction, winner, generation, running, autoPilot, autoRestart,
+      structures, npcs, teams, netTarget, currentEnergy, eventHistory
+    };
+  }
+
+  function restoreState(state) {
+    if (!state || !Array.isArray(state.structures) || !Array.isArray(state.npcs)) return false;
+    structures = state.structures;
+    npcs = state.npcs;
+    teams = state.teams || [{ id: 0, energy: 0 }, { id: 1, energy: 0 }];
+    round = state.round || 1;
+    attacker = state.attacker || 0;
+    prepStep = state.prepStep || 1;
+    stageAction = state.stageAction || null;
+    winner = state.winner || null;
+    generation = state.generation || generation;
+    if (typeof state.autoPilot !== "undefined") autoPilot = Boolean(state.autoPilot);
+    if (typeof state.autoRestart !== "undefined") autoRestart = Boolean(state.autoRestart);
+    eventHistory = Array.isArray(state.eventHistory) ? state.eventHistory : [];
+    netTarget = state.netTarget || null;
+    currentEnergy = state.currentEnergy || null;
+    blockCards = [];
+    for (const structure of structures) {
+      for (const slot of structure.slots) if (slot.built) blockCards.push(slot);
+    }
+    if (netTarget && netTarget.slot) {
+      const structure = structures[netTarget.team];
+      const slot = structure && structure.slots.find((s) => s.cardId === netTarget.slot.cardId);
+      if (slot) netTarget.slot = slot;
+    }
+    if (currentEnergy && currentEnergy.targetSlot) {
+      const structure = structures[currentEnergy.targetStructure];
+      const slot = structure && structure.slots.find((s) => s.cardId === currentEnergy.targetSlot.cardId);
+      if (slot) currentEnergy.targetSlot = slot;
+    }
+    phase = state.phase === "fim" ? "construcao" : state.phase;
+    impacts = [];
+    entropy = [];
+    if (phase === "construcao") spawnEntropy();
+    logs = [];
+    running = typeof state.running === "boolean" ? state.running : autoPilot;
+    if (autoPilot) running = true;
+    $("btnAuto").textContent = autoPilot ? "Auto: ligado" : "Auto/Idle";
+    $("btnAuto").classList.toggle("active", autoPilot);
+    pushLog("Estado anterior restaurado do backup de memória.");
+    render();
+    renderReport();
+    return true;
+  }
+
+  function startNewGeneration(backup) {
+    if (backup && backup.state) {
+      if (typeof backup.state.autoPilot !== "undefined") autoPilot = Boolean(backup.state.autoPilot);
+      if (typeof backup.state.autoRestart !== "undefined") autoRestart = Boolean(backup.state.autoRestart);
+    }
+    const previousNpcs = backup && backup.state ? backup.state.npcs : npcs;
+    const previousTeams = backup && backup.state ? backup.state.teams : teams;
+    const nextGeneration = generation + 1;
+    reset(true);
+    generation = nextGeneration;
+    npcs.forEach((npc) => {
+      const old = previousNpcs.find((n) => n.id === npc.id);
+      if (!old) return;
+      npc.exp = old.exp || 0;
+      npc.level = 1 + Math.floor(npc.exp / 50);
+      npc.power = (old.power || npc.power) + Math.floor(npc.exp / 100);
+    });
+    teams.forEach((team, i) => {
+      team.energy = (previousTeams[i] ? previousTeams[i].energy : 0) * 0.5;
+    });
+    pushLog(`Nova geração ${generation} iniciada com progresso herdado do backup anterior.`);
+    render();
+    renderReport();
+  }
+
+  function createBackup(reason) {
+    return {
+      ...getReport(true),
+      reason: reason || "memoria",
+      savedAt: new Date().toISOString(),
+      generation,
+      state: serializeState()
+    };
+  }
+
+  function backupToText(backup) {
+    const lines = [
+      "WIREDS TURNOS 3D — BACKUP",
+      `Motivo: ${backup.reason}`,
+      `Gerado em: ${backup.savedAt}`,
+      `Geração: ${backup.generation}`,
+      `Fase: ${backup.fase} | Rodada: ${backup.rodada}`,
+      "",
+      "FORMULAS",
+      JSON.stringify(backup.formulas, null, 2),
+      "",
+      "ESTRUTURAS",
+      ...backup.estruturas.map((s) => `${s.id}: blocos ${s.blocos}, HP ${s.hp}, dano na rodada ${s.danoNaRodada}`),
+      "",
+      "NPCs E FOV",
+      ...backup.npcs.map((n) => `#${n.id} time ${n.time} ${n.papel}/${n.item}: HP ${n.hp}, EXP ${n.exp}, FOV ${n.fovAlcance}/${n.fovGraus}°`),
+      "",
+      "EVENTOS",
+      ...backup.eventosRecentes.map((e) => JSON.stringify(e)),
+      "",
+      "FICHAS"
+    ];
+    for (const card of backup.fichas || []) lines.push(`${card.ficha} | ${card.coordenada} | ${card.caracteristica} | HP ${card.hp}`);
+    return lines.join("\n");
+  }
+
+  function downloadText(name, content, type) {
+    try {
+      if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof document.createElement !== "function") return false;
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function saveBackup(backup) {
+    const json = JSON.stringify(backup, null, 2);
+    const text = backupToText(backup);
+    lastBackup = { json, text, report: backup };
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(BACKUP_KEY, json);
+        localStorage.setItem(`${BACKUP_KEY}-txt`, text);
+      }
+    } catch (e) {}
+    const stamp = String(backup.savedAt || Date.now()).replace(/[^0-9]/g, "").slice(0, 14);
+    downloadText(`wireds-backup-${stamp}.json`, json, "application/json");
+    downloadText(`wireds-backup-${stamp}.txt`, text, "text/plain");
+    return lastBackup;
+  }
+
+  function readBackup() {
+    try {
+      if (typeof localStorage === "undefined") return null;
+      const raw = localStorage.getItem(BACKUP_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearSavedBackup() {
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.removeItem(BACKUP_KEY);
+        localStorage.removeItem(`${BACKUP_KEY}-txt`);
+      }
+    } catch (e) {}
+  }
+
+  function dumpAndRestart(reason) {
+    if (backupInProgress) return null;
+    backupInProgress = true;
+    try {
+      const backup = createBackup(reason || "memoria");
+      saveBackup(backup);
+      const canReload = autoRestart && typeof location !== "undefined" && typeof location.reload === "function";
+      if (reason === "fim") startNewGeneration(backup);
+      else restoreState(backup.state);
+      pushLog(`Backup ${reason || "memoria"} gerado em JSON e TXT; reinício automático acionado.`);
+      if (canReload) {
+        try { location.reload(); } catch (e) {}
+      } else {
+        clearSavedBackup();
+      }
+      return backup;
+    } finally {
+      backupInProgress = false;
+    }
+  }
+
+  function restoreSavedBackup() {
+    const backup = readBackup();
+    if (!backup || !backup.state) return false;
+    try {
+      if (typeof localStorage !== "undefined") {
+        const json = localStorage.getItem(BACKUP_KEY);
+        const text = localStorage.getItem(`${BACKUP_KEY}-txt`);
+        if (json) lastBackup = { json, text: text || "", report: backup };
+      }
+    } catch (e) {}
+    if (backup.reason === "fim") startNewGeneration(backup);
+    else restoreState(backup.state);
+    clearSavedBackup();
+    pushLog(`Backup salvo recuperado: geração ${backup.generation || generation}.`);
+    return true;
+  }
+
+  function estimateMemoryBytes() {
+    const structureBytes = structures.reduce((sum, s) => sum + s.slots.length * 180, 0);
+    const cardBytes = blockCards.length * 120;
+    const eventBytes = eventHistory.reduce((sum, e) => sum + 160 + (e.path ? e.path.length * 32 : 0), 0);
+    const estimated = structureBytes + cardBytes + eventBytes + npcs.length * 256 + 100000;
+    const actual = typeof performance !== "undefined" && performance.memory ? performance.memory.usedJSHeapSize : 0;
+    return Math.max(estimated, actual > MEMORY_LIMIT_BYTES * 4 ? actual : 0);
+  }
+
+  function checkMemory(force) {
+    if (memoryCooldown > 0) {
+      memoryCooldown--;
+      return false;
+    }
+    memoryCheckCounter++;
+    if (!force && memoryCheckCounter % 30 !== 0) return false;
+    if (estimateMemoryBytes() >= MEMORY_LIMIT_BYTES) {
+      memoryCooldown = 120;
+      dumpAndRestart("memoria");
+      return true;
+    }
+    return false;
+  }
+
   function renderReport() {
-    $("report").textContent = JSON.stringify(getReport(false), null, 2);
+    $("report").textContent = lastBackup ? lastBackup.text.slice(0, 6000) : "Backup JSON/TXT será gerado automaticamente no despejo de memória ou no fim do jogo.";
   }
 
   function makeBasis() {
@@ -1017,7 +1328,8 @@
     renderStatus();
   }
 
-  function reset() {
+  function reset(keepAuto) {
+    if (!keepAuto) autoPilot = false;
     phase = "construcao";
     structures = [makeStructure(0), makeStructure(1)];
     npcs = Array.from({ length: 8 }, (_, i) => makeNPC(i));
@@ -1037,9 +1349,16 @@
     nextEntropyId = 1;
     nextEnergyId = 1;
     nextImpactId = 1;
+    autoTimer = 0;
+    restartTimer = 0;
+    backupInProgress = false;
+    memoryCheckCounter = 0;
+    memoryCooldown = 0;
     simTime = 0;
-    running = false;
-    $("btnPlay").textContent = "Iniciar";
+    running = keepAuto && autoPilot;
+    $("btnPlay").textContent = running ? "Pausar" : "Iniciar";
+    $("btnAuto").textContent = autoPilot ? "Auto: ligado" : "Auto/Idle";
+    $("btnAuto").classList.toggle("active", autoPilot);
     spawnEntropy();
     pushLog("Turnos 3D resetados: conclua os quadrantes para posicionar os NPCs em cima dos cubos.");
     render();
@@ -1060,6 +1379,7 @@
     $("btnPlay").textContent = running ? "Pausar" : "Iniciar";
     $("btnPlay").classList.toggle("active", running);
   });
+  $("btnAuto").addEventListener("click", () => setAutoPilot(!autoPilot));
   document.querySelectorAll("[data-speed]").forEach((b) => {
     b.addEventListener("click", () => {
       speed = Number(b.dataset.speed);
@@ -1080,12 +1400,15 @@
   $("btnReset").addEventListener("click", reset);
 
   reset();
+  restoreSavedBackup();
   requestAnimationFrame(loop);
 
   globalThis.__turnos3d = {
     update, render, reset, buildAll, buildNext, startBattle, moveAttacker, positionLens, aimWithNet, advancePrep,
     releaseEnergy, interceptEnergy, reorganizeDefender, restoreCube, endRound, getReport, getFormulas,
-    npcCanSee, effectiveViewRange,
+    npcCanSee, effectiveViewRange, dumpAndRestart, checkMemory, estimateMemoryBytes, restoreSavedBackup,
+    setAutoPilot, setAutoRestart: (v) => { autoRestart = Boolean(v); },
+    getAutoPilot: () => autoPilot, getGeneration: () => generation, getLastBackup: () => lastBackup,
     getPhase: () => phase, getStructures: () => structures, getNpcs: () => npcs, getBlocks: () => blockCards,
     getTeams: () => teams, getRound: () => round, getAttacker: () => attacker, getPrepStep: () => prepStep,
     getEnergy: () => currentEnergy, getNetTarget: () => netTarget, getImpacts: () => impacts, getLogs: () => logs, getWinner: () => winner,
