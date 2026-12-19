@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Wireds Duplicata 3D // grid 10x10x10 e efeitos</title>
+<title>Wireds Campo 3D // paredes, EXP, entropia e energia gol a gol</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
-  #app { max-width: 1200px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  html, body { min-height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  #app { max-width: 1400px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   h1 { font-size: 16px; color: #7dd3fc; letter-spacing: 1px; }
   .panel { background: rgba(10,16,30,0.9); border: 1px solid rgba(148,163,184,0.25); border-radius: 10px; padding: 10px; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -17,31 +17,37 @@
   }
   button:hover { background: rgba(51,65,85,0.95); }
   button.active { background: #0284c7; border-color: #38bdf8; }
-  .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 10px; }
   canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
   .help { font-size: 11px; color: #94a3b8; }
   #log div { margin-bottom: 3px; font-size: 11px; }
+  #report { max-height: 230px; overflow: auto; white-space: pre-wrap; font-size: 10px; color: #bae6fd; }
   .ok { color: #4ade80; }
+  .bad { color: #fb923c; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <div id="app">
-  <h1>WIREDS DUPLICATA 3D // longitude x latitude x tamanho (10x10x10)</h1>
+  <h1>WIREDS CAMPO 3D // construcao de paredões, EXP, entropia e energia gol a gol</h1>
   <div class="panel row">
-    <button id="btnPlay">Iniciar idle</button>
+    <button id="btnPlay">Iniciar</button>
     <button data-speed="1" class="active">1x</button>
     <button data-speed="2">2x</button>
     <button data-speed="4">4x</button>
+    <button data-speed="16">16x</button>
+    <button id="btnBuild">Construir instantâneo</button>
+    <button id="btnReport">Gerar relatório</button>
     <button id="btnReset">Reset</button>
   </div>
-  <div class="maps">
+  <div class="layout">
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">FRAME A // GRID 10x10x10 — NPCs 3D empilham itens-funcao (cada camada = fileira)</div>
-      <canvas id="cvA" width="640" height="480"></canvas>
+      <div class="help" style="margin-bottom:6px;">3D // dois paredões 10x10x10, NPCs enfrentados e energias refletidas no meio campo</div>
+      <canvas id="cv" width="900" height="560"></canvas>
     </div>
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">FRAME B // DUPLICATA — itens de efeito quando 3 camadas alinham ativador+efeito</div>
-      <canvas id="cvB" width="640" height="480"></canvas>
+      <div class="help" style="margin-bottom:6px;">RELATÓRIO // coordenadas, fórmulas, fichas e eventos</div>
+      <pre id="report"></pre>
     </div>
   </div>
   <div class="panel help" id="status"></div>
@@ -53,160 +59,531 @@
   "use strict";
 
   const N = 10;
-  const WIRED_CODES = ["B1","C2","D3","F4","G5","H6","J7","K8","L9","M10","N11","P12","Q13","R14","S15","T16","V17","W18","X19","Y20","Z21","B22","C23","D24","F25","G26","H27","J28"];
-  const KINDS = ["ativar", "efeito", "condicao"];
-  const SHAPES = ["retangular", "quadrada", "losango"];
-  const NPC_COLORS = ["#38bdf8", "#4ade80", "#facc15"];
+  const ELEMENTS = ["ar", "fogo", "agua", "terra", "ether"];
+  const ELEMENT_COLORS = { ar: "#7dd3fc", fogo: "#fb923c", agua: "#38bdf8", terra: "#a3e635", ether: "#c084fc" };
+  const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+  const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+  const QUADRANTS = ["B", "C", "D", "F", "G", "H", "J", "K", "L", "M", "N", "P", "Q", "R", "S", "T", "V", "W", "X", "Y", "Z"];
+  const BLOCK_BYTES = 32;
+  const CARD_BYTES = 64;
+  const WORLD_UNIT = 0.34;
+  const STRUCTURE_X = 14;
+  const FIELD_X = 8;
   const NEAR_CLIP = 0.25;
-
   const $ = (id) => document.getElementById(id);
-  const cvA = $("cvA");
-  const cvB = $("cvB");
-  const ctxA = cvA.getContext("2d");
-  const ctxB = cvB.getContext("2d");
+  const cv = $("cv");
+  const ctx = cv.getContext("2d");
 
-  let items = [];
-  let effects = [];
+  let phase = "construcao";
+  let structures = [];
   let npcs = [];
+  let entropy = [];
+  let projectiles = [];
+  let impacts = [];
+  let blockCards = [];
   let logs = [];
-  let occupancy = new Set();
-  let cooldown = {};
   let running = false;
   let speed = 1;
   let simTime = 0;
   let camYaw = 0.7;
-  let nextItemId = 1;
-  let nextEffectId = 1;
+  let nextEntropyId = 1;
+  let nextProjectileId = 1;
+  let nextImpactId = 1;
+  let nextPairId = 1;
+  let volleyTimer = 0;
+  let winner = null;
+  let eventHistory = [];
+  let facesForEnergy = [];
 
-  const key = (x, y, z) => `${x},${y},${z}`;
-  const wx = (x) => x - (N - 1) / 2;
-  const wz = (z) => z - (N - 1) / 2;
-  const wy = (y) => y + 0.5;
-
-  function pushLog(text) {
-    logs.unshift(text);
-    if (logs.length > 30) logs.pop();
-    $("log").innerHTML = logs.slice(0, 8).map((l) => `<div>${l}</div>`).join("");
+  function coordText(p) {
+    return `[${p.x}][${p.y}][${p.z}][${p.w}]`;
   }
 
-  function randomSpec() {
-    return {
-      kind: KINDS[Math.floor(Math.random() * KINDS.length)],
-      shape: SHAPES[Math.floor(Math.random() * SHAPES.length)],
-      color: `hsl(${Math.floor(Math.random() * 360)},70%,55%)`,
-      code: WIRED_CODES[Math.floor(Math.random() * WIRED_CODES.length)]
-    };
+  function labelFor(x, y, z) {
+    return `${LETTERS[x]}${DIGITS[y]}[${DIGITS[z]}]`;
   }
 
-  function randomEmptyCell() {
-    for (let t = 0; t < 60; t++) {
-      const x = Math.floor(Math.random() * N);
-      const y = Math.floor(Math.random() * N);
-      const z = Math.floor(Math.random() * N);
-      if (!occupancy.has(key(x, y, z))) return { x, y, z };
+  function quadrantFor(x, y, z, w) {
+    return QUADRANTS[(x + y * 2 + z * 3 + w * 5) % QUADRANTS.length];
+  }
+
+  function slotIndex(x, y, z) {
+    return (z * N + x) * N + y;
+  }
+
+  function slotAt(structure, x, y, z) {
+    if (x < 0 || x >= N || y < 0 || y >= N || z < 0 || z >= N) return null;
+    return structure.slots[slotIndex(x, y, z)];
+  }
+
+  function makeSlots(side) {
+    const slots = [];
+    for (let z = 0; z < N; z++) {
+      for (let x = 0; x < N; x++) {
+        for (let y = 0; y < N; y++) {
+          const w = side;
+          const feature = ELEMENTS[(x + y + z + w) % ELEMENTS.length];
+          const charge = 1 + ((x * 3 + y * 5 + z * 7 + w * 11) % 10);
+          const maxHp = 8 + ((x + y + z + w) % 5) * 2;
+          slots.push({
+            cardId: `${side === 0 ? "A" : "B"}-${labelFor(x, y, z)}-${coordText({ x, y, z, w })}`,
+            structure: side === 0 ? "A" : "B",
+            side,
+            x, y, z, w,
+            label: labelFor(x, y, z),
+            quadrant: quadrantFor(x, y, z, w),
+            feature,
+            color: ELEMENT_COLORS[feature],
+            charge,
+            hp: maxHp,
+            maxHp,
+            built: false,
+            destroyed: false,
+            builtAt: null
+          });
+        }
+      }
     }
-    return null;
+    return slots;
   }
 
-  function placeItem(x, y, z, spec) {
-    if (occupancy.has(key(x, y, z))) return null;
-    const item = {
-      id: nextItemId++, x, y, z,
-      kind: spec.kind, shape: spec.shape, color: spec.color, code: spec.code,
-      glow: 1, aligned: false
+  function makeStructure(side) {
+    return {
+      id: side === 0 ? "A" : "B",
+      side,
+      slots: makeSlots(side),
+      built: 0,
+      next: 0,
+      complete: false,
+      hp: 1000,
+      maxHp: 1000,
+      entropy: 0,
+      targetCursor: 0
     };
-    items.push(item);
-    occupancy.add(key(x, y, z));
-    pushLog(`Item #${item.id} empilhado em [${x}][${z}][${y}] ${item.kind}/${item.code}.`);
-    checkAlignment(x, z);
-    return item;
-  }
-
-  function checkAlignment(x, z) {
-    const col = items.filter((it) => it.x === x && it.z === z);
-    const layers = new Set(col.map((it) => it.y));
-    const hasActivator = col.some((it) => it.kind === "ativar");
-    const hasEffect = col.some((it) => it.kind === "efeito");
-    if (layers.size < 3 || !hasActivator || !hasEffect) return;
-    const k = `${x},${z}`;
-    if (simTime < (cooldown[k] || 0)) return;
-    cooldown[k] = simTime + 5;
-    const eff = col.find((it) => it.kind === "efeito");
-    const slot = effects.filter((e) => e.x === x && e.z === z).length;
-    const effect = {
-      id: nextEffectId++, code: eff.code, color: eff.color, shape: eff.shape,
-      x, z, slot, layers: [...layers]
-    };
-    effects.push(effect);
-    col.forEach((it) => { it.aligned = true; });
-    pushLog(`ALINHAMENTO de ${layers.size} camadas em [${x}][${z}] com ativador+efeito -> item E${effect.id} (${eff.code}) generado na duplicata.`);
   }
 
   function makeNPC(i) {
+    const side = i % 2;
+    const lane = Math.floor(i / 2);
     return {
-      id: i,
-      color: NPC_COLORS[i],
-      x: (Math.random() - 0.5) * 8,
-      z: (Math.random() - 0.5) * 8,
+      id: i + 1,
+      side,
+      lane,
+      x: side === 0 ? -5 : 5,
+      y: 0.8,
+      z: (lane - 0.5) * 2,
+      speed: 3 + (i % 3) * 0.5,
+      power: 8 + (i % 4) * 2,
+      exp: 0,
+      level: 1,
+      entropy: 0,
+      carrying: 0,
       target: null,
-      wait: Math.random()
+      state: "coleta"
     };
   }
 
-  function updateNPCs(dt) {
+  function pushLog(text) {
+    logs.unshift(text);
+    if (logs.length > 40) logs.pop();
+    $("log").innerHTML = logs.slice(0, 10).map((l) => `<div>${l}</div>`).join("");
+  }
+
+  function spawnEntropy() {
+    while (entropy.length < 20) {
+      entropy.push({
+        id: nextEntropyId++,
+        x: -7 + Math.random() * 14,
+        y: 0.35,
+        z: -3.5 + Math.random() * 7,
+        charge: 1 + Math.floor(Math.random() * 10)
+      });
+    }
+  }
+
+  function structurePoint(side, slot) {
+    const lx = slot ? slot.x : (N - 1) / 2;
+    const ly = slot ? slot.y : (N - 1) / 2;
+    const lz = slot ? slot.z : 0;
+    return {
+      x: side === 0 ? -STRUCTURE_X + lx * WORLD_UNIT : STRUCTURE_X - lx * WORLD_UNIT,
+      y: 0.18 + lz * WORLD_UNIT,
+      z: (ly - (N - 1) / 2) * WORLD_UNIT
+    };
+  }
+
+  function buildPoint(side) {
+    return { x: side === 0 ? -FIELD_X - 0.5 : FIELD_X + 0.5, y: 0.8, z: 0 };
+  }
+
+  function buildNext(side, silent) {
+    const structure = structures[side];
+    if (!structure || structure.next >= structure.slots.length) return null;
+    const slot = structure.slots[structure.next++];
+    slot.built = true;
+    slot.builtAt = simTime;
+    structure.built++;
+    structure.entropy += slot.charge;
+    blockCards.push(slot);
+    if (!silent) {
+      pushLog(`FICHA ${slot.cardId} | ${slot.structure} ${slot.label} -> ${slot.quadrant}${coordText(slot)} | ${slot.feature} | entropia +${slot.charge}`);
+    }
+    if (structure.built === structure.slots.length) {
+      structure.complete = true;
+      if (!silent) pushLog(`Paredão ${structure.id} completo: ${structure.built} fichas 3D.`);
+    }
+    return slot;
+  }
+
+  function startEnergy() {
+    if (phase === "fim") return;
+    phase = "energia";
+    projectiles = [];
+    impacts = [];
+    volleyTimer = 0.4;
     for (const npc of npcs) {
-      if (npc.wait > 0) {
-        npc.wait -= dt;
-        continue;
-      }
-      if (!npc.target) {
-        const cell = randomEmptyCell();
-        if (!cell) { npc.wait = 1; continue; }
-        npc.target = cell;
-      }
-      const tx = wx(npc.target.x);
-      const tz = wz(npc.target.z);
-      const dx = tx - npc.x;
-      const dz = tz - npc.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 0.3) {
-        placeItem(npc.target.x, npc.target.y, npc.target.z, randomSpec());
-        npc.target = null;
-        npc.wait = 0.4 + Math.random() * 0.8;
+      npc.state = "luta";
+      npc.x = npc.side === 0 ? -4 : 4;
+      npc.y = 0.8;
+      npc.z = (npc.lane - 0.5) * 2;
+      npc.target = null;
+      npc.carrying = 0;
+    }
+    pushLog("Paredões prontos: NPCs enfrentados no meio campo soltam energias; o excedente refletido atinge os muros traseiros.");
+    renderReport();
+  }
+
+  function buildAll() {
+    if (phase !== "construcao") return;
+    for (let side = 0; side < 2; side++) {
+      while (structures[side].next < structures[side].slots.length) buildNext(side, true);
+      structures[side].complete = true;
+    }
+    pushLog(`Construção instantânea: ${blockCards.length} fichas individuais geradas.`);
+    startEnergy();
+  }
+
+  function moveToward(npc, target, dt) {
+    const dx = target.x - npc.x;
+    const dy = target.y - npc.y;
+    const dz = target.z - npc.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.18) return true;
+    const step = Math.min(dist, (npc.speed * 1.8) * dt);
+    npc.x += dx / dist * step;
+    npc.y += dy / dist * step;
+    npc.z += dz / dist * step;
+    return false;
+  }
+
+  function updateConstruction(dt) {
+    spawnEntropy();
+    for (const npc of npcs) {
+      const structure = structures[npc.side];
+      if (structure.complete) continue;
+      if (npc.carrying > 0) {
+        if (moveToward(npc, buildPoint(npc.side), dt)) {
+          const slot = buildNext(npc.side, false);
+          if (slot) {
+            npc.exp += 4 + slot.charge;
+            npc.entropy += slot.charge;
+            npc.level = 1 + Math.floor(npc.exp / 50);
+            npc.carrying = 0;
+          } else {
+            npc.carrying = 0;
+          }
+        }
       } else {
-        npc.x += dx / dist * 2.2 * dt;
-        npc.z += dz / dist * 2.2 * dt;
+        if (!npc.target || entropy.indexOf(npc.target) === -1) {
+          let best = null;
+          let bestDist = Infinity;
+          for (const item of entropy) {
+            const d = Math.hypot(item.x - npc.x, item.y - npc.y, item.z - npc.z);
+            if (d < bestDist) {
+              bestDist = d;
+              best = item;
+            }
+          }
+          npc.target = best;
+        }
+        if (npc.target && moveToward(npc, npc.target, dt)) {
+          npc.carrying = npc.target.charge;
+          entropy.splice(entropy.indexOf(npc.target), 1);
+          npc.target = null;
+        }
       }
     }
+    if (structures[0].complete && structures[1].complete) startEnergy();
+  }
+
+  function makeShot(source, target, pairId) {
+    return {
+      id: nextProjectileId++,
+      pairId,
+      side: source.side,
+      sourceId: source.id,
+      reflected: false,
+      targetStructure: null,
+      targetSlot: null,
+      x: source.x,
+      y: source.y,
+      z: source.z,
+      targetX: target.x,
+      targetY: target.y,
+      targetZ: target.z,
+      power: source.power + source.level * 2,
+      active: true,
+      trail: [{ x: source.x, y: source.y, z: source.z }]
+    };
+  }
+
+  function fireVolley() {
+    if (phase !== "energia") return;
+    const left = npcs.filter((n) => n.side === 0);
+    const right = npcs.filter((n) => n.side === 1);
+    for (const a of left) {
+      const b = right.find((n) => n.lane === a.lane) || right[0];
+      if (!b) continue;
+      const pairId = nextPairId++;
+      projectiles.push(makeShot(a, b, pairId), makeShot(b, a, pairId));
+      a.exp += 1;
+      b.exp += 1;
+      pushLog(`NPC #${a.id} e NPC #${b.id} soltam energias de frente (poder ${a.power + a.level * 2} x ${b.power + b.level * 2}).`);
+    }
+  }
+
+  function pickTarget(side) {
+    const structure = structures[side];
+    const built = structure.slots.filter((s) => s.built && !s.destroyed);
+    if (!built.length) return null;
+    const slot = built[structure.targetCursor % built.length];
+    structure.targetCursor++;
+    return slot;
+  }
+
+  function makeReflected(sourceId, side, from, power, slot) {
+    const target = structurePoint(side, slot);
+    return {
+      id: nextProjectileId++,
+      pairId: -1,
+      side,
+      sourceId,
+      reflected: true,
+      targetStructure: side,
+      targetSlot: slot,
+      x: from.x,
+      y: from.y,
+      z: from.z,
+      targetX: target.x,
+      targetY: target.y,
+      targetZ: target.z,
+      power,
+      active: true,
+      trail: [{ x: from.x, y: from.y, z: from.z }]
+    };
+  }
+
+  function resolveCollision(a, b) {
+    if (!a.active || !b.active || a.reflected || b.reflected || a.pairId < 0 || a.pairId !== b.pairId || a.side === b.side) return false;
+    const from = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+    const total = a.power + b.power;
+    const excessA = Math.max(1, total * 0.35 + Math.max(0, a.power - b.power) * 0.15);
+    const excessB = Math.max(1, total * 0.35 + Math.max(0, b.power - a.power) * 0.15);
+    a.active = false;
+    b.active = false;
+    const collisionPath = a.trail.concat(b.trail);
+    impacts.push({
+      id: nextImpactId++, kind: "colisao", x: from.x, y: from.y, z: from.z,
+      power: total, ttl: 1.4, path: collisionPath
+    });
+    eventHistory.push({ kind: "colisao", power: total, x: from.x, y: from.y, z: from.z, path: collisionPath });
+    if (eventHistory.length > 500) eventHistory.shift();
+    const targetA = pickTarget(0);
+    const targetB = pickTarget(1);
+    if (targetA) projectiles.push(makeReflected(a.sourceId, 0, from, excessA, targetA));
+    if (targetB) projectiles.push(makeReflected(b.sourceId, 1, from, excessB, targetB));
+    pushLog(`COLISAO no meio campo: poder total ${total}; excedente refletido ${excessA.toFixed(1)} -> muro A e ${excessB.toFixed(1)} -> muro B.`);
+    return true;
+  }
+
+  function applyImpact(projectile) {
+    if (!projectile.active) return;
+    projectile.active = false;
+    const structure = structures[projectile.targetStructure];
+    const slot = projectile.targetSlot;
+    const damage = projectile.power;
+    structure.hp = Math.max(0, structure.hp - damage);
+    if (slot) {
+      slot.hp -= damage;
+      if (slot.hp <= 0 && !slot.destroyed) {
+        slot.destroyed = true;
+        pushLog(`Bloco ${slot.cardId} destruído pela dissipação de ${damage.toFixed(1)}.`);
+      }
+    }
+    const source = npcs.find((n) => n.id === projectile.sourceId);
+    if (source) {
+      source.exp += damage / 2;
+      source.level = 1 + Math.floor(source.exp / 50);
+    }
+    const impactPath = projectile.trail.slice();
+    impacts.push({
+      id: nextImpactId++, kind: "muro", x: projectile.targetX, y: projectile.targetY, z: projectile.targetZ,
+      power: damage, ttl: 1.6, path: impactPath
+    });
+    eventHistory.push({
+      kind: "muro", structure: structure.id, ficha: slot ? slot.cardId : null,
+      power: damage, x: projectile.targetX, y: projectile.targetY, z: projectile.targetZ, path: impactPath
+    });
+    if (eventHistory.length > 500) eventHistory.shift();
+    pushLog(`IMPACTO no muro ${structure.id}${slot ? ` ${slot.label} ${slot.quadrant}${coordText(slot)}` : ""}: ${damage.toFixed(1)} de energia dissipada; HP ${structure.hp.toFixed(1)}.`);
+    if (structure.hp <= 0) {
+      phase = "fim";
+      winner = structure.side === 0 ? "B" : "A";
+      projectiles = [];
+      pushLog(`Fim de jogo: parede ${structure.id} destruída. Vencedor: ${winner}.`);
+      renderReport();
+    }
+  }
+
+  function updateEnergy(dt) {
+    volleyTimer -= dt;
+    if (!projectiles.length && volleyTimer <= 0) {
+      fireVolley();
+      volleyTimer = 2.2;
+    }
+    for (const p of projectiles) {
+      if (!p.active) continue;
+      const dx = p.targetX - p.x;
+      const dy = p.targetY - p.y;
+      const dz = p.targetZ - p.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 0.22) {
+        if (p.reflected) applyImpact(p);
+        else p.active = false;
+        continue;
+      }
+      const step = Math.min(dist, (7 + p.power * 0.15) * dt);
+      p.x += dx / dist * step;
+      p.y += dy / dist * step;
+      p.z += dz / dist * step;
+      p.trail.push({ x: p.x, y: p.y, z: p.z });
+      if (p.trail.length > 40) p.trail.shift();
+    }
+    for (let i = 0; i < projectiles.length; i++) {
+      for (let j = i + 1; j < projectiles.length; j++) {
+        const a = projectiles[i];
+        const b = projectiles[j];
+        if (!a.active || !b.active || a.reflected || b.reflected || a.pairId < 0 || a.pairId !== b.pairId || a.side === b.side) continue;
+        const left = a.side === 0 ? a : b;
+        const right = a.side === 0 ? b : a;
+        const crossed = left.x >= 0 && right.x <= 0;
+        const near = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.8;
+        if (crossed || near) resolveCollision(a, b);
+      }
+    }
+    projectiles = projectiles.filter((p) => p.active);
+    for (const impact of impacts) impact.ttl -= dt;
+    impacts = impacts.filter((impact) => impact.ttl > 0);
   }
 
   function update(dt) {
     if (!running) return;
     const sdt = dt * speed;
     simTime += sdt;
-    camYaw += sdt * 0.05;
-    for (const it of items) it.glow = Math.max(0, it.glow - sdt);
-    updateNPCs(sdt);
+    camYaw += sdt * 0.025;
+    if (phase === "construcao") updateConstruction(sdt);
+    else if (phase === "energia") updateEnergy(sdt);
+  }
+
+  function getFormulas() {
+    const cubesAsCenters = Math.pow(N, 4);
+    const verticesAsCenters = Math.pow(N + 1, 4);
+    const cubesAsVertices = Math.pow(N - 1, 4);
+    const verticesAsVertices = Math.pow(N, 4);
+    const bytesPerCompleteCard = BLOCK_BYTES + CARD_BYTES;
+    return {
+      dimensoes: N,
+      indices: "[0]...[9] em quatro eixos",
+      cubosSeIndicesSaoCentros: cubesAsCenters,
+      verticesSeIndicesSaoCentros: verticesAsCenters,
+      cubosSeIndicesSaoVertices: cubesAsVertices,
+      verticesSeIndicesSaoVertices: verticesAsVertices,
+      formulaCubos: "10^4 = 10000 cubos (centros) ou 9^4 = 6561 cubos (vértices)",
+      formulaVertices: "(10+1)^4 = 14641 vértices (centros) ou 10^4 = 10000 vértices (vértices)",
+      memoriaPorFichaBytes: bytesPerCompleteCard,
+      memoriaTotalEstimadaBytes: cubesAsCenters * bytesPerCompleteCard,
+      memoriaTotalEstimadaKiB: Math.round(cubesAsCenters * bytesPerCompleteCard / 1024 * 100) / 100
+    };
+  }
+
+  function cardSummary(slot) {
+    return {
+      ficha: slot.cardId,
+      estrutura: slot.structure,
+      etiqueta: slot.label,
+      coordenada: coordText(slot),
+      quadrante: slot.quadrant,
+      caracteristica: slot.feature,
+      entropia: slot.charge,
+      hp: slot.hp,
+      destruido: slot.destroyed
+    };
+  }
+
+  function getReport(full) {
+    const quadrantCounts = {};
+    for (const q of QUADRANTS) quadrantCounts[q] = 0;
+    for (const slot of blockCards) quadrantCounts[slot.quadrant]++;
+    const report = {
+      schema: "wireds-campo-3d/1",
+      fase: phase,
+      sistemaDeCoordenadas: {
+        ordem: ["x", "y", "z", "w"],
+        x: "A-J = 0-9",
+        y: "1-0 = 0-9",
+        z: "andar [1]...[0] = 0-9",
+        w: "fatia lógica = 0-9; demo usa w=0 para A e w=1 para B",
+        limiteTeorico: "[9][9][9][9]",
+        visualizacao: "x, y e z formam o mundo 3D; w separa as fatias e fichas"
+      },
+      formulas: getFormulas(),
+      quadrantes: quadrantCounts,
+      estruturas: structures.map((s) => ({ id: s.id, blocos: s.built, total: s.slots.length, completo: s.complete, hp: s.hp, entropia: s.entropy })),
+      npcs: npcs.map((n) => ({ id: n.id, lado: n.side, exp: n.exp, nivel: n.level, entropia: n.entropy, poder: n.power })),
+      totais: {
+        fichas: blockCards.length,
+        entropiaColetada: npcs.reduce((sum, n) => sum + n.entropy, 0),
+        colisoes: eventHistory.filter((i) => i.kind === "colisao").length,
+        impactos: eventHistory.filter((i) => i.kind === "muro").length
+      },
+      eventosRecentes: eventHistory.slice(-10),
+      fichasRecentes: blockCards.slice(-10).map(cardSummary)
+    };
+    if (full) report.fichas = blockCards.map(cardSummary);
+    return report;
+  }
+
+  function renderReport() {
+    $("report").textContent = JSON.stringify(getReport(false), null, 2);
   }
 
   function makeBasis() {
-    const pitch = 0.6;
-    const dist = 20;
+    const pitch = 0.55;
+    const dist = 32;
     const sx = Math.sin(camYaw) * Math.cos(pitch);
     const sy = Math.sin(pitch);
     const sz = Math.cos(camYaw) * Math.cos(pitch);
-    const pos = { x: sx * dist, y: 5 + sy * dist, z: sz * dist };
-    const target = { x: 0, y: 4, z: 0 };
+    const pos = { x: sx * dist, y: 3 + sy * dist, z: sz * dist };
+    const target = { x: 0, y: 3, z: 0 };
     const fx = target.x - pos.x;
     const fy = target.y - pos.y;
     const fz = target.z - pos.z;
     const fl = Math.hypot(fx, fy, fz) || 1;
     const forward = { x: fx / fl, y: fy / fl, z: fz / fl };
     const rx = -forward.z;
-    const ry = 0;
     const rz = forward.x;
-    const rl = Math.hypot(rx, ry, rz) || 1;
-    const right = { x: rx / rl, y: ry / rl, z: rz / rl };
+    const rl = Math.hypot(rx, rz) || 1;
+    const right = { x: rx / rl, y: 0, z: rz / rl };
     const up = {
       x: right.y * forward.z - right.z * forward.y,
       y: right.z * forward.x - right.x * forward.z,
@@ -233,20 +610,20 @@
     return { x: W * 0.5 + (cp.x / cp.z) * fov, y: H * 0.5 - (cp.y / cp.z) * fov, z: cp.z };
   }
 
-  function drawLine(ctx, W, H, a, b, basis, stroke, width) {
+  function drawLine(context, W, H, a, b, basis, stroke, width) {
     const pa = toCam(a, basis);
     const pb = toCam(b, basis);
     if (pa.z < NEAR_CLIP || pb.z < NEAR_CLIP) return;
     const fov = Math.min(W, H) * 0.85;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = width || 1;
-    ctx.beginPath();
-    ctx.moveTo(W * 0.5 + (pa.x / pa.z) * fov, H * 0.5 - (pa.y / pa.z) * fov);
-    ctx.lineTo(W * 0.5 + (pb.x / pb.z) * fov, H * 0.5 - (pb.y / pb.z) * fov);
-    ctx.stroke();
+    context.strokeStyle = stroke;
+    context.lineWidth = width || 1;
+    context.beginPath();
+    context.moveTo(W * 0.5 + (pa.x / pa.z) * fov, H * 0.5 - (pa.y / pa.z) * fov);
+    context.lineTo(W * 0.5 + (pb.x / pb.z) * fov, H * 0.5 - (pb.y / pb.z) * fov);
+    context.stroke();
   }
 
-  function addBox(faces, basis, cx, cy, cz, sx, sy, sz, fill, stroke) {
+  function addBox(faces, cx, cy, cz, sx, sy, sz, fill, stroke) {
     const hx = sx / 2, hy = sy / 2, hz = sz / 2;
     const corners = [
       { x: cx - hx, y: cy - hy, z: cz - hz }, { x: cx + hx, y: cy - hy, z: cz - hz },
@@ -255,12 +632,10 @@
       { x: cx + hx, y: cy + hy, z: cz + hz }, { x: cx - hx, y: cy + hy, z: cz + hz }
     ];
     const quads = [[4, 5, 6, 7], [0, 3, 7, 4], [1, 2, 6, 5], [3, 2, 6, 7], [0, 1, 5, 4]];
-    for (const q of quads) {
-      faces.push({ pts: q.map((i) => corners[i]), color: fill, stroke: stroke || null });
-    }
+    for (const q of quads) faces.push({ pts: q.map((i) => corners[i]), color: fill, stroke: stroke || null });
   }
 
-  function addOcta(faces, basis, cx, cy, cz, r, fill, stroke) {
+  function addOcta(faces, cx, cy, cz, r, fill, stroke) {
     const top = { x: cx, y: cy + r, z: cz };
     const bottom = { x: cx, y: cy - r, z: cz };
     const eq = [
@@ -275,7 +650,7 @@
     }
   }
 
-  function drawFaces(ctx, W, H, faces, basis) {
+  function drawFaces(context, W, H, faces, basis) {
     const projected = [];
     for (const f of faces) {
       const pts = f.pts.map((p) => project(W, H, p, basis));
@@ -284,129 +659,158 @@
     }
     projected.sort((a, b) => b.z - a.z);
     for (const f of projected) {
-      ctx.beginPath();
-      ctx.moveTo(f.pts[0].x, f.pts[0].y);
-      for (let i = 1; i < f.pts.length; i++) ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      ctx.closePath();
-      ctx.fillStyle = f.color;
-      ctx.fill();
+      context.beginPath();
+      context.moveTo(f.pts[0].x, f.pts[0].y);
+      for (let i = 1; i < f.pts.length; i++) context.lineTo(f.pts[i].x, f.pts[i].y);
+      context.closePath();
+      context.fillStyle = f.color;
+      context.fill();
       if (f.stroke) {
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
+        context.strokeStyle = f.stroke;
+        context.lineWidth = 0.8;
+        context.stroke();
       }
     }
   }
 
-  function drawGridWire(ctx, W, H, basis) {
-    const h = N / 2;
-    for (let i = 0; i <= N; i++) {
-      const p = -h + i;
-      drawLine(ctx, W, H, { x: -h, y: 0, z: p }, { x: h, y: 0, z: p }, basis, "rgba(148,163,184,0.15)", 1);
-      drawLine(ctx, W, H, { x: p, y: 0, z: -h }, { x: p, y: 0, z: h }, basis, "rgba(148,163,184,0.15)", 1);
+  function drawGround(W, H, basis) {
+    for (let x = -FIELD_X; x <= FIELD_X; x += 2) {
+      drawLine(ctx, W, H, { x, y: 0, z: -4 }, { x, y: 0, z: 4 }, basis, "rgba(148,163,184,0.18)", 1);
     }
-    const corners = [
-      { x: -h, y: 0, z: -h }, { x: h, y: 0, z: -h }, { x: h, y: 0, z: h }, { x: -h, y: 0, z: h }
-    ];
-    for (let i = 0; i < 4; i++) {
-      const a = corners[i];
-      const b = corners[(i + 1) % 4];
-      drawLine(ctx, W, H, a, b, basis, "rgba(125,211,252,0.5)", 1.5);
-      drawLine(ctx, W, H, a, { x: a.x, y: N, z: a.z }, basis, "rgba(125,211,252,0.35)", 1.5);
-      drawLine(ctx, W, H, { x: a.x, y: N, z: a.z }, { x: b.x, y: N, z: b.z }, basis, "rgba(125,211,252,0.35)", 1.5);
+    for (let z = -4; z <= 4; z += 2) {
+      drawLine(ctx, W, H, { x: -FIELD_X, y: 0, z }, { x: FIELD_X, y: 0, z }, basis, "rgba(148,163,184,0.18)", 1);
     }
+    drawLine(ctx, W, H, { x: 0, y: 0.02, z: -4 }, { x: 0, y: 0.02, z: 4 }, basis, "rgba(74,222,128,0.8)", 2);
+    drawLine(ctx, W, H, { x: -FIELD_X, y: 0.02, z: -4 }, { x: -FIELD_X, y: 0.02, z: 4 }, basis, "rgba(56,189,248,0.8)", 2);
+    drawLine(ctx, W, H, { x: FIELD_X, y: 0.02, z: -4 }, { x: FIELD_X, y: 0.02, z: 4 }, basis, "rgba(251,146,60,0.8)", 2);
   }
 
-  function drawItem(faces, basis, it, ox, oy, oz) {
-    const cx = wx(it.x) + (ox || 0);
-    const cy = (oy !== undefined ? oy : wy(it.y));
-    const cz = wz(it.z) + (oz || 0);
-    const stroke = it.aligned ? "#fef08a" : "rgba(0,0,0,0.4)";
-    if (it.shape === "losango") {
-      addOcta(faces, basis, cx, cy, cz, 0.45, it.color, stroke);
-    } else if (it.shape === "quadrada") {
-      addBox(faces, basis, cx, cy, cz, 0.6, 0.6, 0.6, it.color, stroke);
-    } else {
-      addBox(faces, basis, cx, cy, cz, 0.8, 0.4, 0.5, it.color, stroke);
+  function isVisible(structure, slot) {
+    const neighbors = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    return neighbors.some((d) => {
+      const other = slotAt(structure, slot.x + d[0], slot.y + d[1], slot.z + d[2]);
+      return !other || !other.built || other.destroyed;
+    });
+  }
+
+  function drawStructures(faces) {
+    for (const structure of structures) {
+      for (const slot of structure.slots) {
+        if (!slot.built || slot.destroyed || !isVisible(structure, slot)) continue;
+        const p = structurePoint(structure.side, slot);
+        addBox(faces, p.x, p.y, p.z, WORLD_UNIT * 0.92, WORLD_UNIT * 0.92, WORLD_UNIT * 0.92, slot.color, "rgba(0,0,0,0.35)");
+      }
     }
   }
 
-  function drawNPC(faces, basis, npc, moving) {
-    const y0 = N;
-    const swing = moving ? Math.sin(simTime * 8 + npc.id) * 0.14 : 0;
-    addBox(faces, basis, npc.x + swing, y0 + 0.22, npc.z, 0.13, 0.44, 0.13, "#334155");
-    addBox(faces, basis, npc.x - swing, y0 + 0.22, npc.z, 0.13, 0.44, 0.13, "#334155");
-    addBox(faces, basis, npc.x, y0 + 0.72, npc.z, 0.42, 0.56, 0.26, npc.color);
-    addBox(faces, basis, npc.x + 0.28, y0 + 0.85, npc.z, 0.1, 0.5, 0.1, npc.color);
-    addBox(faces, basis, npc.x - 0.28, y0 + 0.85, npc.z, 0.1, 0.5, 0.1, npc.color);
-    addBox(faces, basis, npc.x, y0 + 1.18, npc.z, 0.26, 0.26, 0.26, "#f1c27d");
-    addBox(faces, basis, npc.x, y0 + 1.38, npc.z, 0.34, 0.12, 0.34, "#1e293b");
-    addBox(faces, basis, npc.x, y0 + 1.31, npc.z, 0.44, 0.04, 0.44, "#1e293b");
+  function drawNPC(faces, npc) {
+    const swing = npc.state === "luta" ? Math.sin(simTime * 8 + npc.id) * 0.08 : 0;
+    const color = npc.side === 0 ? "#38bdf8" : "#fb923c";
+    addBox(faces, npc.x + swing, 0.22, npc.z, 0.13, 0.44, 0.13, "#334155");
+    addBox(faces, npc.x - swing, 0.22, npc.z, 0.13, 0.44, 0.13, "#334155");
+    addBox(faces, npc.x, 0.72, npc.z, 0.42, 0.56, 0.26, color);
+    addBox(faces, npc.x + 0.28, 0.85, npc.z, 0.1, 0.5, 0.1, color);
+    addBox(faces, npc.x - 0.28, 0.85, npc.z, 0.1, 0.5, 0.1, color);
+    addBox(faces, npc.x, 1.18, npc.z, 0.26, 0.26, 0.26, "#f1c27d");
+    addBox(faces, npc.x, 1.38, npc.z, 0.34, 0.12, 0.34, "#1e293b");
+    addBox(faces, npc.x, 1.31, npc.z, 0.44, 0.04, 0.44, "#1e293b");
   }
 
-  function renderA() {
-    const W = cvA.width;
-    const H = cvA.height;
+  function drawEnergy(W, H, basis) {
+    for (const p of projectiles) {
+      const color = p.reflected ? "#fde047" : (p.side === 0 ? "#38bdf8" : "#fb923c");
+      for (let i = 1; i < p.trail.length; i++) {
+        drawLine(ctx, W, H, p.trail[i - 1], p.trail[i], basis, color, p.reflected ? 2 : 1);
+      }
+      addOcta(facesForEnergy, p.x, p.y, p.z, p.reflected ? 0.32 : 0.24, color, "#fef08a");
+    }
+    for (const impact of impacts) {
+      const color = impact.kind === "colisao" ? "#fef08a" : "#fb7185";
+      for (let i = 1; i < impact.path.length; i++) {
+        drawLine(ctx, W, H, impact.path[i - 1], impact.path[i], basis, color, 1);
+      }
+      addOcta(facesForEnergy, impact.x, impact.y, impact.z, 0.25 + impact.ttl * 0.25, color, null);
+    }
+  }
+
+  function drawLabels(W, H, basis) {
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "10px monospace";
+    ctx.textAlign = "center";
+    QUADRANTS.forEach((q, i) => {
+      ctx.fillText(q, 24 + i * (W - 48) / (QUADRANTS.length - 1), 18);
+    });
+    ctx.fillStyle = "#7dd3fc";
+    ctx.fillText("QUADRANTES B...Z // COORDENADAS [x][y][z][w]", W / 2, 34);
+    const labelA = project(W, H, structurePoint(0, null), basis);
+    const labelB = project(W, H, structurePoint(1, null), basis);
+    if (labelA) {
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillText("MURO A", labelA.x, labelA.y - 12);
+    }
+    if (labelB) {
+      ctx.fillStyle = "#fb923c";
+      ctx.fillText("MURO B", labelB.x, labelB.y - 12);
+    }
+    ctx.fillStyle = "#94a3b8";
+    ctx.textAlign = "left";
+    ctx.fillText("x: A-J | y: 1-0 | z: andar [1]...[0] | w: fatia lógica", 12, H - 12);
+  }
+
+  function renderScene() {
+    const W = cv.width;
+    const H = cv.height;
     const basis = makeBasis();
-    ctxA.fillStyle = "#050810";
-    ctxA.fillRect(0, 0, W, H);
-    drawGridWire(ctxA, W, H, basis);
+    ctx.fillStyle = "#050810";
+    ctx.fillRect(0, 0, W, H);
+    drawGround(W, H, basis);
+    facesForEnergy = [];
     const faces = [];
-    for (const it of items) drawItem(faces, basis, it);
-    for (const npc of npcs) drawNPC(faces, basis, npc, npc.target !== null);
-    drawFaces(ctxA, W, H, faces, basis);
-    ctxA.fillStyle = "#94a3b8";
-    ctxA.font = "11px monospace";
-    ctxA.textAlign = "left";
-    ctxA.fillText("LONGITUDE (x) | LATITUDE (z) | TAMANHO/ALTURA (y, camadas)", 12, H - 12);
-  }
-
-  function renderB() {
-    const W = cvB.width;
-    const H = cvB.height;
-    const basis = makeBasis();
-    ctxB.fillStyle = "#050810";
-    ctxB.fillRect(0, 0, W, H);
-    drawGridWire(ctxB, W, H, basis);
-    const faces = [];
-    for (const e of effects) {
-      drawItem(faces, basis, { x: e.x, y: 0, z: e.z, shape: e.shape, color: e.color, aligned: true }, 0, N + 1 + e.slot * 0.9, 0);
-    }
-    drawFaces(ctxB, W, H, faces, basis);
-    ctxB.fillStyle = "#94a3b8";
-    ctxB.font = "11px monospace";
-    ctxB.textAlign = "left";
-    if (effects.length === 0) {
-      ctxB.fillText("Nenhum efeito ainda: alinhe 3 camadas com ativador+efeito no Frame A.", 12, H - 12);
-    } else {
-      ctxB.fillText(`Itens de efeito na duplicata: ${effects.length}`, 12, H - 12);
-    }
+    drawStructures(faces);
+    for (const npc of npcs) drawNPC(faces, npc);
+    drawEnergy(W, H, basis);
+    drawFaces(ctx, W, H, faces.concat(facesForEnergy), basis);
+    drawLabels(W, H, basis);
   }
 
   function renderStatus() {
-    $("status").innerHTML = `Itens no grid: ${items.length} | Efeitos na duplicata: <span class="ok">${effects.length}</span> | NPCs: ${npcs.length}`;
+    if (phase === "construcao") {
+      $("status").innerHTML = `Construção: A ${structures[0].built}/1000 | B ${structures[1].built}/1000 | fichas: ${blockCards.length} | entropia no cenário: ${entropy.length}`;
+    } else if (phase === "energia") {
+      $("status").innerHTML = `Energia gol a gol: HP A ${structures[0].hp.toFixed(1)} | HP B ${structures[1].hp.toFixed(1)} | projéteis: ${projectiles.length} | EXP total: ${npcs.reduce((sum, n) => sum + n.exp, 0).toFixed(1)}`;
+    } else {
+      $("status").innerHTML = `<span class="bad">Fim de jogo</span> | vencedor: ${winner}`;
+    }
   }
 
   function render() {
-    renderA();
-    renderB();
+    renderScene();
     renderStatus();
   }
 
   function reset() {
-    items = [];
-    effects = [];
-    occupancy = new Set();
-    cooldown = {};
-    npcs = [0, 1, 2].map(makeNPC);
+    phase = "construcao";
+    structures = [makeStructure(0), makeStructure(1)];
+    npcs = [0, 1, 2, 3].map(makeNPC);
+    entropy = [];
+    projectiles = [];
+    impacts = [];
+    blockCards = [];
     logs = [];
-    nextItemId = 1;
-    nextEffectId = 1;
+    nextEntropyId = 1;
+    nextProjectileId = 1;
+    nextImpactId = 1;
+    nextPairId = 1;
+    volleyTimer = 0;
+    winner = null;
+    eventHistory = [];
     simTime = 0;
     running = false;
-    $("btnPlay").textContent = "Iniciar idle";
-    pushLog("Grid 10x10x10 pronto. NPCs comecam a empilhar funcoes em idle.");
+    $("btnPlay").textContent = "Iniciar";
+    spawnEntropy();
+    pushLog("Campo 3D pronto: NPCs coletam entropia e constroem A1[1]...J0[0] em cada paredão.");
     render();
+    renderReport();
   }
 
   let lastFrame = performance.now();
@@ -420,7 +824,7 @@
 
   $("btnPlay").addEventListener("click", () => {
     running = !running;
-    $("btnPlay").textContent = running ? "Pausar idle" : "Iniciar idle";
+    $("btnPlay").textContent = running ? "Pausar" : "Iniciar";
     $("btnPlay").classList.toggle("active", running);
   });
   document.querySelectorAll("[data-speed]").forEach((b) => {
@@ -430,14 +834,18 @@
       b.classList.add("active");
     });
   });
+  $("btnBuild").addEventListener("click", buildAll);
+  $("btnReport").addEventListener("click", renderReport);
   $("btnReset").addEventListener("click", reset);
 
   reset();
   requestAnimationFrame(loop);
 
-  globalThis.__d3 = {
-    update, render, placeItem, checkAlignment, reset,
-    getItems: () => items, getEffects: () => effects, getNpcs: () => npcs, getLogs: () => logs,
+  globalThis.__campo3d = {
+    update, render, reset, buildAll, buildNext, startEnergy, fireVolley, resolveCollision, applyImpact,
+    getReport, getFormulas, getPhase: () => phase, getStructures: () => structures, getNpcs: () => npcs,
+    getBlocks: () => blockCards, getProjectiles: () => projectiles, getImpacts: () => impacts,
+    getEntropy: () => entropy, getLogs: () => logs, getWinner: () => winner, getEvents: () => eventHistory,
     setRunning: (v) => { running = v; },
     setSpeed: (v) => { speed = v; }
   };
