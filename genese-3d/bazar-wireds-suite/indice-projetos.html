@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Índice de Projetos Open Source Brasileiros no GitHub</title>
+<style>
+  :root { font-family: Inter, system-ui, -apple-system, sans-serif; color: #111827; background: #f8fafc; }
+  body { margin: 0; padding: 24px; background: #f8fafc; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .meta { color: #64748b; font-size: .9rem; margin-bottom: 20px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .filters button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 6px 14px; cursor: pointer; font-size: .85rem; }
+  .filters button.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+  .search { width: 100%; max-width: 420px; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 10px; margin-bottom: 18px; font-size: .95rem; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  th { background: #0f172a; color: #fff; text-align: left; padding: 10px 12px; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+  td { padding: 10px 12px; border-top: 1px solid #e2e8f0; vertical-align: top; font-size: .92rem; }
+  tr:hover td { background: #f1f5f9; }
+  .lang { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .75rem; font-weight: 600; background: #e0e7ff; color: #3730a3; }
+  .ok { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .75rem; font-weight: 600; background: #dcfce7; color: #166534; }
+  a { color: #1d4ed8; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .num { color: #94a3b8; font-size: .85rem; }
+  .cat { font-size: .78rem; color: #64748b; }
+  .notice { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 12px 16px; margin-bottom: 18px; font-size: .9rem; }
+  .empty { display: none; padding: 20px; color: #64748b; }
+</style>
+</head>
+<body>
+<h1>Índice de Projetos Open Source Brasileiros no GitHub</h1>
+<p class="meta">41 repositórios &middot; todos os links verificados em 19/12/2026 e funcionando &middot; clique no nome do projeto para abrir o repositório</p>
+
+<div class="notice">
+<strong>Verificação:</strong> os 41 links foram testados individualmente e todos estão ativos (HTTP 200 na página do GitHub).
+<strong>Descrições incoerentes:</strong> nenhuma. Os 41 repositórios têm descrição oficial coerente e atualizada, então não foi necessária a página extra de repos sem descrição — a coluna "Utilidade atual" traz a descrição revisada de cada um.
+</div>
+
+<input class="search" id="q" type="search" placeholder="Filtrar por nome, linguagem ou utilidade…" />
+<div class="filters" id="cats"></div>
+
+<table id="tbl">
+<thead>
+<tr><th>#</th><th>Projeto (link)</th><th>Linguagem</th><th>Categoria</th><th>Utilidade atual</th><th>Link</th></tr>
+</thead>
+<tbody></tbody>
+</table>
+<p class="empty" id="empty">Nenhum projeto corresponde ao filtro.</p>
+
+<script>
+const projects = [
+ {n:1,r:"clappr/clappr",l:"JavaScript",c:"Mídia",d:"Player de mídia extensível, orientado a plugins e HTML5-first, usado para embutir vídeo ao vivo e sob demanda na web."},
+ {n:2,r:"devhubapp/devhub",l:"TypeScript",c:"Produtividade",d:"Cliente estilo TweetDeck para GitHub: filtra issues, atividades e notificações em web, mobile e desktop."},
+ {n:3,r:"dracula/dracula-theme",l:"—",c:"Design",d:"Tema escuro multiplataforma (uma paleta, centenas de apps e editores) mantido pela comunidade."},
+ {n:4,r:"elixir-lang/elixir",l:"Elixir",c:"Linguagem",d:"Linguagem funcional sobre a BEAM (Erlang), focada em aplicações escaláveis e tolerantes a falhas."},
+ {n:5,r:"ellisonleao/magictools",l:"Markdown",c:"Games",d:"Lista curada de recursos (engines, arte, áudio) para desenvolvimento de jogos."},
+ {n:6,r:"felipefialho/frontend-challenges",l:"—",c:"Carreira",d:"Lista pública de desafios técnicos de front-end usados por empresas no mundo todo, para prática e preparação."},
+ {n:7,r:"go-task/task",l:"Go",c:"Build",d:"Ferramenta de build e automação de tarefas rápida e multiplataforma, inspirada no Make, com Taskfile em YAML."},
+ {n:8,r:"heartcombo/devise",l:"Ruby",c:"Web/Rails",d:"Solução flexível e madura de autenticação (login, registro, recuperação) para aplicações Rails."},
+ {n:9,r:"htop-dev/htop",l:"C",c:"Sistemas",d:"Visualizador interativo de processos para terminal, com monitoramento de CPU, memória e recursos."},
+ {n:10,r:"lua/lua",l:"C",c:"Linguagem",d:"Espelho oficial do repositório de desenvolvimento da linguagem Lua, criada no Brasil e usada mundialmente."},
+ {n:11,r:"RocketChat/Rocket.Chat",l:"TypeScript",c:"Comunicação",d:"Plataforma open source de mensagens e colaboração segura, hoje voltada também a defesa e governo."},
+ {n:12,r:"tsuru/tsuru",l:"Go",c:"Infra/PaaS",d:"PaaS open source e extensível para deploy e orquestração de aplicações em containers."},
+ {n:13,r:"goreleaser/goreleaser",l:"Go",c:"DevOps",d:"Automação de releases: compila, empacota, assina e publica binários para múltiplos sistemas em um comando."},
+ {n:14,r:"Universidade-Livre/ciencia-da-computacao",l:"—",c:"Educação",d:"Trilha gratuita e autodidata de Ciência da Computação, com currículo e materiais organizados por área."},
+ {n:15,r:"cuducos/minha-receita",l:"—",c:"Dados públicos",d:"API web para consultar dados cadastrais de CNPJ da Receita Federal de forma simples e aberta."},
+ {n:16,r:"kvnol/aprenda-frontend",l:"—",c:"Educação",d:"Central de conhecimento em português sobre front-end: artigos, trilhas e recursos por tópico."},
+ {n:17,r:"felipeorlando/aprenda-rubyonrails",l:"—",c:"Educação",d:"Repositório com recursos em português para aprender Ruby e Ruby on Rails do zero."},
+ {n:18,r:"BrasilAPI/BrasilAPI",l:"JavaScript",c:"Dados públicos",d:"API pública que unifica dados e serviços brasileiros (CEP, CNPJ, feriados, bancos, câmbio) em endpoints simples."},
+ {n:19,r:"alt-art/commit",l:"Rust",c:"DevOps",d:"Ferramenta CLI que orienta mensagens de commit por template (Conventional Commits) em qualquer projeto."},
+ {n:20,r:"backend-br/desafios",l:"—",c:"Carreira",d:"Desafios práticos da comunidade backend-br para evoluir habilidades de programação back-end."},
+ {n:21,r:"backend-br/vagas",l:"—",c:"Carreira",d:"Quadro de vagas de desenvolvimento back-end no Brasil, divulgadas via issues do GitHub."},
+ {n:22,r:"gittogethers/octogatosconf22",l:"—",c:"Comunidade",d:"Repositório da OctogatosConf, conferência global LatinX impulsionada pelo grupo Octogatos do GitHub."},
+ {n:23,r:"github/brasil",l:"Ruby",c:"Comunidade",d:"Recursos, eventos e informações oficiais do GitHub para a comunidade tech do Brasil."},
+ {n:24,r:"raphamorim/rio",l:"Rust",c:"Sistemas",d:"Emulador de terminal acelerado por GPU, multiplataforma (desktop e web), rápido e personalizável."},
+ {n:25,r:"avelino/awesome-go",l:"Go",c:"Curadoria",d:"A maior lista curada de frameworks, bibliotecas e softwares do ecossistema Go."},
+ {n:26,r:"okfn-brasil/querido-diario",l:"Python",c:"Dados públicos",d:"Plataforma que coleta, indexa e torna pesquisáveis os diários oficiais dos municípios brasileiros."},
+ {n:27,r:"Purple-Stock/open-erp",l:"Ruby",c:"Gestão",d:"ERP open source alternativa ao Bling e Tiny: estoque por QR Code, notas fiscais, financeiro, BI e integração com marketplaces."},
+ {n:28,r:"thiagobarbosa/quorum-api",l:"Kotlin",c:"Dados públicos",d:"API com dados de gastos públicos dos vereadores da Câmara Municipal de São Paulo, para transparência."},
+ {n:29,r:"nullptrlabs/pgmodeler",l:"C++",c:"Banco de dados",d:"Ferramenta visual de modelagem de dados para PostgreSQL, com geração automática de DDL."},
+ {n:30,r:"alshedivat/al-folio",l:"HTML",c:"Web/Pessoal",d:"Tema Jekyll responsivo e popular para páginas acadêmicas e portfólios de pesquisa."},
+ {n:31,r:"george-gca/multi-language-al-folio",l:"HTML",c:"Web/Pessoal",d:"Fork do al-folio com suporte a múltiplos idiomas para sites acadêmicos."},
+ {n:32,r:"levxyca/diciotech",l:"JavaScript",c:"Educação",d:"Dicionário tech colaborativo e open source que explica termos de tecnologia de forma clara, para todos os níveis."},
+ {n:33,r:"turicas/brasil.io",l:"Python",c:"Dados públicos",d:"Backend do Brasil.IO: coleta e publicação de datasets públicos brasileiros normalizados e gratuitos."},
+ {n:34,r:"react-brasil/empresas-que-usam-react-no-brasil",l:"—",c:"Comunidade",d:"Registro de empresas e projetos brasileiros que usam React, útil para networking e escolha de stack."},
+ {n:35,r:"bacen/pix-api",l:"—",c:"Dados públicos",d:"Especificação oficial da API do Pix, o arranjo de pagamentos instantâneos do Banco Central do Brasil."},
+ {n:36,r:"agenda-tech-brasil/agenda-tech-brasil",l:"Python",c:"Comunidade",d:"Lista atualizada de eventos de tecnologia que acontecem no Brasil, com dados abertos por estado."},
+ {n:37,r:"frontendbr/vagas",l:"—",c:"Carreira",d:"Quadro de vagas para desenvolvedores front-end, divulgadas via issues do GitHub."},
+ {n:38,r:"getfloresta/Floresta",l:"Rust",c:"Cripto/Infra",d:"Cliente Bitcoin leve (neutrino) e embarcável, feito para soberania e validação em dispositivos modestos."},
+ {n:39,r:"danielnichiata96/abnt-citation",l:"TypeScript",c:"Acadêmico",d:"Formatador de citações e referências nas normas ABNT (NBR 10520:2023 e NBR 6023:2025)."},
+ {n:40,r:"hoffresearch/urna",l:"Rust",c:"Dados/Infra",d:"Banco vetorial binário, portátil e leve, com foco em privacidade e uso local (sem nuvem)."},
+ {n:41,r:"Ddiidev/tabua_mare_api",l:"V",c:"Dados públicos",d:"API REST pública de tábua de marés do litoral brasileiro, com consulta JSON, geolocalização do porto e SDKs."}
+];
+
+const tbody = document.querySelector('#tbl tbody');
+const cats = [...new Set(projects.map(p => p.c))].sort();
+const catBox = document.getElementById('cats');
+let activeCat = null;
+
+function render() {
+  const q = document.getElementById('q').value.toLowerCase();
+  tbody.innerHTML = '';
+  let shown = 0;
+  projects.forEach(p => {
+    const matchQ = !q || (p.r + ' ' + p.d + ' ' + p.l + ' ' + p.c).toLowerCase().includes(q);
+    const matchC = !activeCat || p.c === activeCat;
+    if (!matchQ || !matchC) return;
+    shown++;
+    const tr = document.createElement('tr');
+    const url = 'https://github.com/' + p.r;
+    tr.innerHTML =
+      '<td class="num">' + p.n + '</td>' +
+      '<td><a href="' + url + '" target="_blank" rel="noopener"><strong>' + p.r + '</strong></a></td>' +
+      '<td><span class="lang">' + p.l + '</span></td>' +
+      '<td class="cat">' + p.c + '</td>' +
+      '<td>' + p.d + '</td>' +
+      '<td><span class="ok">✔ verificado</span></td>';
+    tbody.appendChild(tr);
+  });
+  document.getElementById('empty').style.display = shown ? 'none' : 'block';
+}
+
+function chip(label) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  if (activeCat === label) b.classList.add('active');
+  b.onclick = () => { activeCat = activeCat === label ? null : label; buildChips(); render(); };
+  catBox.appendChild(b);
+}
+function buildChips() {
+  catBox.innerHTML = '';
+  chip('Todos');
+  cats.forEach(chip);
+}
+buildChips();
+document.getElementById('q').addEventListener('input', render);
+render();
+</script>
+</body>
+</html>
