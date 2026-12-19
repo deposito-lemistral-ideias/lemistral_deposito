@@ -100,6 +100,7 @@
     cursor: pointer;
   }
   button:hover { background: rgba(51, 65, 85, 0.95); }
+  button:disabled { opacity: 0.4; cursor: default; }
   button.active {
     background: #0284c7;
     border-color: #38bdf8;
@@ -161,6 +162,7 @@
     <span class="badge" id="eraBadge">Era 1: Sopa Primordial</span>
     <span class="badge" id="faseBadge">Fase 1/5</span>
     <span class="badge warn" id="planBadge">FREE · non-paying</span>
+    <span class="badge">FRAME 2 // QUEDA</span>
     <span class="badge" id="turnoBadge">Turno: 0</span>
     <span class="badge" id="meteorBadge">Meteoros: 0 | Anulados: 0</span>
     <span class="badge" id="mundBadge">Massa Mundial: --</span>
@@ -197,6 +199,20 @@
   <div class="side-panel">
     <div class="side-title">GENESE-3D v2.4 // FREE</div>
     <div class="help" id="sysInfo"></div>
+  </div>
+  <div class="side-panel">
+    <div class="side-title">FRAME 1 // FORMACAO DE COMETAS</div>
+    <canvas id="frameForm" class="side-canvas" width="300" height="300"></canvas>
+    <div style="display:flex; gap:6px; margin-top:6px;">
+      <button id="btnReleaseComet" disabled>Liberar Cometa</button>
+      <button id="btnClearStack">Limpar Pilha</button>
+    </div>
+    <div class="help" id="wiredStatus" style="margin-top:6px;"></div>
+  </div>
+  <div class="side-panel">
+    <div class="side-title">WIREDS // EFEITO + CONDICAO + ATIVADOR</div>
+    <div id="wiredDetail" class="help"></div>
+    <div id="wiredList" style="max-height:180px; overflow-y:auto; margin-top:6px;"></div>
   </div>
   <div class="side-panel">
     <div class="side-title">MAPA 2D // VISTA TOPO</div>
@@ -315,6 +331,45 @@
     }
   ];
 
+  const WIREDS = [
+    { id: "0x01", code: "B1", activator: "Aciona efeito ao detectar batida de musica." },
+    { id: "0x02", code: "C2", activator: "Ativa quando um NPC flutuante chega a um objeto." },
+    { id: "0x03", code: "D3", activator: "Ativa quando um NPC flutuante chega a um NPC fixo." },
+    { id: "0x04", code: "F4", activator: "Inicia efeito no inicio de um jogo no ambiente." },
+    { id: "0x05", code: "G5", activator: "Repete efeito em intervalos de tempo definidos." },
+    { id: "0x06", code: "H6", activator: "Ativa ao receber mensagem ou interface." },
+    { id: "0x07", code: "J7", activator: "Ativa quando o estado de um objeto muda." },
+    { id: "0x08", code: "K8", activator: "Ativa no fim de um jogo." },
+    { id: "0x09", code: "L9", activator: "Ativa quando um NPC fixo se move sobre um objeto." },
+    { id: "0x0A", code: "M10", activator: "Ativa ao clicar em um objeto." },
+    { id: "0x0B", code: "N11", activator: "Ativa ao clicar no chao." },
+    { id: "0x0C", code: "P12", activator: "Ativa quando um NPC flutuante fala." },
+    { id: "0x0D", code: "Q13", activator: "Ativa ao entrar um NPC fixo no ambiente." },
+    { id: "0x0E", code: "R14", activator: "Ativa quando um NPC flutuante realiza uma acao." },
+    { id: "0x0F", code: "S15", activator: "Ativa quando um NPC fixo deixa um objeto." },
+    { id: "0x10", code: "T16", activator: "Ativa quando uma interface e fechada." },
+    { id: "0x11", code: "V17", activator: "Ativa quando um objeto e usado." },
+    { id: "0x12", code: "W18", activator: "Ativa apos tempo definido." },
+    { id: "0x13", code: "X19", activator: "Versao de tempo longo apos tempo definido." },
+    { id: "0x14", code: "Y20", activator: "Repete efeito em intervalos." },
+    { id: "0x15", code: "Z21", activator: "Repete efeito em intervalos curtos." },
+    { id: "0x16", code: "B22", activator: "Ativa ao receber sinal de rede." },
+    { id: "0x17", code: "C23", activator: "Ativa quando transacao e concluida." },
+    { id: "0x18", code: "D24", activator: "Ativa quando transacao falha." },
+    { id: "0x19", code: "F25", activator: "Ativa ao clicar em outro NPC fixo." },
+    { id: "0x1A", code: "G26", activator: "Ativa ao abrir menu de contexto." },
+    { id: "0x1B", code: "H27", activator: "Ativa ao pular controle de camera." },
+    { id: "0x1C", code: "J28", activator: "Ativa quando NPCs flutuantes deixam o ambiente." }
+  ];
+  const WIRED_EFFECTS = ["piscar luz", "empurrar mob", "gerar faissca", "alternar cor", "emitir bip", "transferir eter"];
+  const WIRED_CUBE = 22;
+  const WIRED_MAX_STACK = 12;
+  const FUNCTIONS_FOR_GEODE = 3;
+
+  function wiredColor(i, alpha) {
+    return `hsla(${(i * 47) % 360},70%,55%,${alpha === undefined ? 1 : alpha})`;
+  }
+
   const canvas = document.getElementById("scene");
   const ctx = canvas.getContext("2d");
 
@@ -364,6 +419,11 @@
   let massHistory = [];
   let histTimer = 0;
   let frameCount = 0;
+  let wiredStack = [];
+  let selectedWired = 0;
+  let mobs = [];
+  let comets = [];
+  let collisionCubes = [];
 
   const idx = (x, y, z) => x + SX * z + SX * SZ * y;
   const wxOf = (x) => (x + 0.5) * CELL - HALF_X;
@@ -474,12 +534,17 @@
     }));
 
     createNPCs();
+    createMobs();
+    wiredStack = [];
+    comets = [];
+    collisionCubes = [];
     phaseIndex = 0;
     phaseTurn = 0;
     dialogueLog = [];
     massHistory = [];
     histTimer = 0;
     addDialogue("SISTEMA", PHASES[0].title);
+    updateWiredPanels(true);
 
     for (const v of voxels) {
       if (v.semMedida) continue;
@@ -1054,9 +1119,222 @@
     document.getElementById("dialogueLog").innerHTML = dialogueLog.slice(-8).map((d) =>
       `<div><b style="color:${d.color}">${d.speaker}:</b> ${d.text}</div>`
     ).join("");
+    drawFormationFrame();
+    updateWiredPanels(false);
     if (frameCount % 20 === 0) {
       drawMassGraph();
       drawElementGraph();
+    }
+  }
+
+  function geodeReady() {
+    return Math.floor(wiredStack.length / 3) >= FUNCTIONS_FOR_GEODE;
+  }
+
+  function addWired() {
+    if (wiredStack.length >= WIRED_MAX_STACK) return;
+    wiredStack.push({ type: selectedWired, glow: 0 });
+  }
+
+  function removeWired() {
+    wiredStack.pop();
+  }
+
+  function clearStack() {
+    wiredStack = [];
+  }
+
+  function createMobs() {
+    mobs = [0, 1, 2].map(() => ({
+      x: 30 + Math.random() * 240,
+      y: 30 + Math.random() * 180,
+      vx: (Math.random() - 0.5) * 60,
+      vy: (Math.random() - 0.5) * 40
+    }));
+  }
+
+  function releaseComet() {
+    if (!geodeReady()) return;
+    const types = wiredStack.map((w) => w.type);
+    wiredStack = [];
+    const npc = npcs[Math.floor(Math.random() * npcs.length)];
+    const tx = Math.max(0, Math.min(SX - 1, Math.floor(npc.x + HALF_X)));
+    const tz = Math.max(0, Math.min(SZ - 1, Math.floor(npc.z + HALF_Z)));
+    const target = voxels[idx(tx, SY - 1, tz)];
+    const pos = { x: (Math.random() - 0.5) * 8, y: SPATIAL_Y + 4, z: (Math.random() - 0.5) * 8 };
+    const tp = { x: wxOf(tx), y: SY + 0.5, z: wzOf(tz) };
+    const dir = { x: tp.x - pos.x, y: tp.y - pos.y, z: tp.z - pos.z };
+    const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+    const speed = 8;
+    comets.push({
+      pos,
+      vel: { x: dir.x / len * speed, y: dir.y / len * speed, z: dir.z / len * speed },
+      target,
+      targetPos: tp,
+      types
+    });
+    addDialogue("SISTEMA", "Geodo liberado: cometa voando no FRAME 2 // QUEDA");
+  }
+
+  function impactComet(cm) {
+    const t = cm.target;
+    for (let k = 0; k < 3; k++) {
+      const nx = Math.max(0, Math.min(SX - 1, t.x + k - 1));
+      const v = voxels[idx(nx, SY - 1, t.z)];
+      const type = cm.types[k % cm.types.length];
+      collisionCubes.push({
+        x: wxOf(v.x),
+        y: SY + 0.3 + k * 0.35,
+        z: wzOf(v.z),
+        type,
+        life: 3,
+        maxLife: 3
+      });
+      addDialogue("WIRED " + WIREDS[type].code, WIREDS[type].activator);
+    }
+    shockwaves.push({
+      x: wxOf(t.x), y: SY, z: wzOf(t.z),
+      radius: 0.4, maxRadius: 4, alpha: 0.95, color: "232,121,249"
+    });
+    shakeTime = 0.5;
+    shakeMag = 0.4;
+  }
+
+  function updateWiredLab(dt) {
+    const cv = document.getElementById("frameForm");
+    const W = cv.width;
+    const H = cv.height;
+    const baseY = H - 30;
+    const cx = W / 2;
+    for (const w of wiredStack) w.glow = Math.max(0, w.glow - dt * 0.8);
+    for (const m of mobs) {
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.x < 8 || m.x > W - 8) m.vx = -m.vx;
+      if (m.y < 8 || m.y > baseY - 8) m.vy = -m.vy;
+      m.x = Math.max(8, Math.min(W - 8, m.x));
+      m.y = Math.max(8, Math.min(baseY - 8, m.y));
+      for (let i = 0; i < wiredStack.length; i++) {
+        const w = wiredStack[i];
+        if (w.glow > 0) continue;
+        const rx = cx - WIRED_CUBE / 2;
+        const ry = baseY - (i + 1) * WIRED_CUBE;
+        if (m.x > rx && m.x < rx + WIRED_CUBE && m.y > ry && m.y < ry + WIRED_CUBE) {
+          w.glow = 1;
+          addDialogue("WIRED " + WIREDS[w.type].code, WIREDS[w.type].activator);
+          m.vx = -m.vx;
+          m.vy = -m.vy;
+          break;
+        }
+      }
+    }
+    for (let i = comets.length - 1; i >= 0; i--) {
+      const cm = comets[i];
+      cm.pos.x += cm.vel.x * dt;
+      cm.pos.y += cm.vel.y * dt;
+      cm.pos.z += cm.vel.z * dt;
+      const d = Math.hypot(cm.targetPos.x - cm.pos.x, cm.targetPos.y - cm.pos.y, cm.targetPos.z - cm.pos.z);
+      if (d < 0.7 || cm.pos.y <= SY) {
+        impactComet(cm);
+        comets.splice(i, 1);
+      }
+    }
+    for (let i = collisionCubes.length - 1; i >= 0; i--) {
+      collisionCubes[i].life -= dt;
+      if (collisionCubes[i].life <= 0) collisionCubes.splice(i, 1);
+    }
+  }
+
+  function drawSphere3D(p, radius, basis, inner, outer) {
+    const cp = toCamSpace(p, basis);
+    if (cp.z <= NEAR_CLIP) return;
+    const fov = Math.min(viewW, viewH) * 0.85;
+    const r = radius / cp.z * fov;
+    const sx = viewW * 0.5 + cp.x / cp.z * fov;
+    const sy = viewH * 0.5 - cp.y / cp.z * fov;
+    const g = ctx.createRadialGradient(sx - r * 0.3, sy - r * 0.3, r * 0.2, sx, sy, r);
+    g.addColorStop(0, inner);
+    g.addColorStop(1, outer);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawFormationFrame() {
+    const cv = document.getElementById("frameForm");
+    const c = cv.getContext("2d");
+    const W = cv.width;
+    const H = cv.height;
+    const baseY = H - 30;
+    const cx = W / 2;
+    c.fillStyle = "#050810";
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = "#1e293b";
+    c.fillRect(cx - 40, baseY, 80, 8);
+    wiredStack.forEach((w, i) => {
+      const y = baseY - (i + 1) * WIRED_CUBE;
+      c.fillStyle = wiredColor(w.type, 0.55 + 0.45 * w.glow);
+      c.fillRect(cx - WIRED_CUBE / 2, y, WIRED_CUBE - 2, WIRED_CUBE - 2);
+      c.strokeStyle = w.glow > 0 ? "#fef08a" : "#0f172a";
+      c.lineWidth = 1;
+      c.strokeRect(cx - WIRED_CUBE / 2, y, WIRED_CUBE - 2, WIRED_CUBE - 2);
+      c.fillStyle = "#0b1220";
+      c.font = "9px system-ui, sans-serif";
+      c.textAlign = "left";
+      c.fillText(WIREDS[w.type].code, cx - 8, y + 14);
+    });
+    const functionsDone = Math.floor(wiredStack.length / 3);
+    for (let f = 0; f < functionsDone; f++) {
+      const i = f * 3 + 2;
+      const y = baseY - (i + 0.5) * WIRED_CUBE;
+      c.fillStyle = "#38bdf8";
+      c.beginPath();
+      c.moveTo(cx + 34, y - 8);
+      c.lineTo(cx + 46, y + 8);
+      c.lineTo(cx + 22, y + 8);
+      c.closePath();
+      c.fill();
+    }
+    if (geodeReady()) {
+      const gy = baseY - wiredStack.length * WIRED_CUBE - 36;
+      const g = c.createRadialGradient(cx - 8, gy - 8, 4, cx, gy, 26);
+      g.addColorStop(0, "#f5f3ff");
+      g.addColorStop(0.5, "#a78bfa");
+      g.addColorStop(1, "#2e1065");
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(cx, gy, 26, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = "#e9d5ff";
+      c.font = "10px system-ui, sans-serif";
+      c.textAlign = "center";
+      c.fillText("GEODO MONOLITO PRONTO", cx, gy - 32);
+    }
+    for (const m of mobs) {
+      c.fillStyle = "#facc15";
+      c.fillRect(m.x - 5, m.y - 5, 10, 10);
+      c.strokeStyle = "#78350f";
+      c.strokeRect(m.x - 5, m.y - 5, 10, 10);
+    }
+    c.fillStyle = "#475569";
+    c.font = "10px system-ui, sans-serif";
+    c.textAlign = "left";
+    c.fillText("clique: empilhar wired | botao direito: remover", 8, H - 8);
+  }
+
+  function updateWiredPanels(forceList) {
+    document.getElementById("wiredStatus").textContent =
+      `Pilha: ${wiredStack.length}/${WIRED_MAX_STACK} | Funcoes: ${Math.floor(wiredStack.length / 3)} | Geode: ${geodeReady() ? "PRONTO" : "--"}`;
+    document.getElementById("btnReleaseComet").disabled = !geodeReady();
+    const w = WIREDS[selectedWired];
+    document.getElementById("wiredDetail").innerHTML =
+      `<b style="color:${wiredColor(selectedWired)}">${w.id} [${w.code}]</b><br/>` +
+      `Condicao: ${w.activator}<br/>Efeito: ${WIRED_EFFECTS[selectedWired % WIRED_EFFECTS.length]}`;
+    if (forceList || frameCount % 30 === 0) {
+      document.getElementById("wiredList").innerHTML = WIREDS.map((ww, i) =>
+        `<div class="phase-item${i === selectedWired ? " current" : ""}" data-i="${i}" style="cursor:pointer; font-size:10px;">${ww.id} ${ww.code} - ${ww.activator}</div>`
+      ).join("");
     }
   }
 
@@ -1070,6 +1348,7 @@
     updateMeteors(simDt);
     updateVehicles(simDt);
     updateNPCs(simDt);
+    updateWiredLab(simDt);
 
     phaseTurn += simDt * 12;
     if (phaseTurn >= PHASE_TURNS) nextPhase();
@@ -1374,6 +1653,11 @@
       }
     }
 
+    for (const cc of collisionCubes) {
+      const s = 0.15 + 0.25 * (cc.life / cc.maxLife);
+      addBox(faces, basis, cc.x, cc.y, cc.z, s, s, s, wiredColor(cc.type, Math.max(0, cc.life / cc.maxLife)), "#fef08a");
+    }
+
     drawNPCs(faces, basis);
 
     for (const m of meteors) {
@@ -1395,6 +1679,10 @@
         ctx.lineWidth = 0.8;
         ctx.stroke();
       }
+    }
+
+    for (const cm of comets) {
+      drawSphere3D(cm.pos, 0.55, basis, "#fef08a", "#7c3aed");
     }
 
     for (const m of meteors) {
@@ -1592,6 +1880,22 @@
 
   document.getElementById("btnNextPhase").addEventListener("click", () => {
     nextPhase();
+  });
+
+  const frameFormCanvas = document.getElementById("frameForm");
+  frameFormCanvas.addEventListener("pointerdown", (e) => {
+    if (e.button === 2) removeWired();
+    else addWired();
+  });
+  frameFormCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.getElementById("btnReleaseComet").addEventListener("click", () => releaseComet());
+  document.getElementById("btnClearStack").addEventListener("click", () => clearStack());
+  document.getElementById("wiredList").addEventListener("click", (e) => {
+    const item = e.target.closest("[data-i]");
+    if (item) {
+      selectedWired = Number(item.dataset.i);
+      updateWiredPanels(true);
+    }
   });
 
   document.getElementById("btnSkipTurns").addEventListener("click", () => {
