@@ -19,6 +19,7 @@
 #   ./install.sh              # instalacao real (usa sudo se necessario)
 #   DRY_RUN=1 ./install.sh    # so simula e gera logs, sem instalar nada
 #   SKIP_UPDATE=1 ./install.sh# pula "apt-get update"
+#   INSTALL_PETS=1 ./install.sh# tambem instala oneko e xpenguins via apt-get
 #   LOG_ROOT=/caminho ./install.sh
 
 set -euo pipefail
@@ -72,6 +73,12 @@ declare -A UTILS=(
 )
 PACKAGES=(imagemagick python3-tk tesseract-ocr pulseaudio-utils)
 
+if [[ "${INSTALL_PETS:-0}" == "1" ]]; then
+    PACKAGES+=(oneko xpenguins)
+    UTILS[oneko]="Gato classico que persegue o cursor (X11; apt/apt-get)"
+    UTILS[xpenguins]="Pinguins que caminham pelas janelas (X11; apt/apt-get)"
+fi
+
 test_package() {
     case "$1" in
         imagemagick)
@@ -85,6 +92,16 @@ test_package() {
             ;;
         pulseaudio-utils)
             command -v parec >/dev/null && command -v pactl >/dev/null && echo "parec e pactl presentes"
+            ;;
+        oneko)
+            if command -v oneko >/dev/null 2>&1 || [[ -x /usr/games/oneko ]]; then
+                echo "oneko presente (nao iniciado para nao mover o cursor real)"
+            else
+                return 1
+            fi
+            ;;
+        xpenguins)
+            command -v xpenguins >/dev/null && echo "xpenguins presente (nao iniciado para nao abrir janela grafica)"
             ;;
         *)
             return 1
@@ -174,6 +191,12 @@ say "  bash ghost_autonomous.sh"
 say "  Argumentos/variaveis: FRAME_LIMIT, DELAY, CLICK_PERIOD, SCREEN_W, SCREEN_H,"
 say "                        FRAME_DIR, OUTPUT_GIF, TRAJECTORY_LOG"
 say "  Teste rapido: ./test_ghost_autonomous.sh"
+if [[ "${INSTALL_PETS:-0}" == "1" ]]; then
+    say "Pets clasicos instalados via apt-get:"
+    say "  oneko      -> comando: oneko (ou /usr/games/oneko se /usr/games nao estiver no PATH)"
+    say "               opcoes: -dog, -tora, -sakura; X11"
+    say "  xpenguins  -> comando: xpenguins (X11)"
+fi
 say "Pet virtual (Python + Tkinter):"
 say "  python3 pet_virtual.py"
 say "  Argumentos: --modo passear|seguir  --notas ARQ  --diario ARQ"
