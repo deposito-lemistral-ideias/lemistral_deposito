@@ -30,6 +30,7 @@ except ImportError:
 
 PET_SIZE = 96
 NOTES_FILE = os.path.expanduser("~/recados_pet.txt")
+DIARY_FILE = os.path.expanduser("~/pet_diario.txt")
 ROAM_INTERVAL_MS = (3000, 7000)
 TWEEN_STEP_MS = 60
 FOLLOW_STEP_MS = 150
@@ -300,8 +301,8 @@ class PetApp:
         self.balloon_label.pack()
         self.balloon.withdraw()
         self._place_pet(
-            random.randint(0, self.root.winfo_screenwidth() - PET_SIZE),
-            random.randint(0, self.root.winfo_screenheight() - PET_SIZE),
+            random.randint(0, max(0, self.root.winfo_screenwidth() - PET_SIZE)),
+            random.randint(0, max(0, self.root.winfo_screenheight() - PET_SIZE)),
         )
 
     def _place_pet(self, x, y):
@@ -443,6 +444,12 @@ class PetApp:
         low, high = SAY_INTERVAL_S
         self.root.after(random.randint(low, high) * 1000, self._phrase_tick)
 
+    def _record_diary(self, entry):
+        try:
+            append_note(self.args.diario, entry)
+        except OSError as exc:
+            print(f"[pet] diario indisponivel: {exc}", file=sys.stderr)
+
     def _poll_events(self):
         while True:
             try:
@@ -455,9 +462,11 @@ class PetApp:
                 if text:
                     self.last_screen_text = text
                     self.screen_pending = True
+                    self._record_diary(f"[tela] {text[:500]}")
                     print(f"[tela] {text[:200]}")
             elif kind == "audio":
                 text, level = event[1], event[2]
+                self._record_diary(f"[audio] nivel={level:.0f} {text[:300]}".strip())
                 print(f"[audio] nivel={level:.0f} transcricao={text[:200]!r}")
                 if text:
                     self.last_audio_text = text
@@ -478,6 +487,10 @@ def main(argv=None):
     parser.add_argument(
         "--notas", default=NOTES_FILE,
         help=f"arquivo de recados (padrao: {NOTES_FILE})",
+    )
+    parser.add_argument(
+        "--diario", default=DIARY_FILE,
+        help=f"arquivo de observacoes (padrao: {DIARY_FILE})",
     )
     parser.add_argument("--sem-tela", action="store_true", help="desliga a leitura da tela")
     parser.add_argument("--sem-audio", action="store_true", help="desliga a leitura do audio")

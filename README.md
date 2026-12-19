@@ -42,6 +42,8 @@ Os recados ficam em `~/recados_pet.txt`, um por linha:
 2025-01-02 03:04:05 | lembrar do café
 ```
 
+O pet também anota no `~/pet_diario.txt` (configurável com `--diario`) tudo que coleta: o texto lido da tela e o nível/transcrição do áudio, com data e hora.
+
 ### Testes
 
 A lógica (recados, fontes de áudio, frases) não precisa de display:
