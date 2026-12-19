@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Wireds Formas 3D // formas geometricas em 3D + NPC gigante</title>
+<title>Três Muralhas 3D // circular, expedições, gigantes e torres</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
-  #app { max-width: 1200px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  html, body { min-height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  #app { max-width: 1400px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   h1 { font-size: 16px; color: #7dd3fc; letter-spacing: 1px; }
   .panel { background: rgba(10,16,30,0.9); border: 1px solid rgba(148,163,184,0.25); border-radius: 10px; padding: 10px; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -17,36 +17,37 @@
   }
   button:hover { background: rgba(51,65,85,0.95); }
   button.active { background: #0284c7; border-color: #38bdf8; }
-  .maps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 10px; }
   canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
   .help { font-size: 11px; color: #94a3b8; }
   #log div { margin-bottom: 3px; font-size: 11px; }
+  #report { max-height: 250px; overflow: auto; white-space: pre-wrap; font-size: 10px; color: #bae6fd; }
   .ok { color: #4ade80; }
+  .bad { color: #fb923c; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <div id="app">
-  <h1>WIREDS FORMAS 3D // quadrado triangulo circulo em 3D + NPC gigante 3D</h1>
+  <h1>TRÊS MURALHAS 3D // círculo, grupos limitados, expedições, gigantes e torres</h1>
   <div class="panel row">
-    <button id="btnPlay">Iniciar</button>
+    <button id="btnPlay">Iniciar idle</button>
     <button data-speed="1" class="active">1x</button>
     <button data-speed="2">2x</button>
     <button data-speed="4">4x</button>
-    <button id="btnCombo">Combinar funcoes</button>
+    <button id="btnComplete">Completar muralhas</button>
+    <button id="btnExpedition">Expedição agora</button>
+    <button id="btnReport">Relatório</button>
     <button id="btnReset">Reset</button>
   </div>
-  <div class="maps">
+  <div class="layout">
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">FRAME 1 // NPCs 3D autonomos — quadrado le cubos ao redor</div>
-      <canvas id="cv1" width="380" height="420"></canvas>
+      <div class="help" style="margin-bottom:6px;">3D // uma muralha central e duas ao redor; NPCs reparam, exploram e constroem torres</div>
+      <canvas id="cv" width="900" height="560"></canvas>
     </div>
     <div class="panel">
-      <div class="help" style="margin-bottom:6px;">FRAME 2 // Construcoes 3D — efeito+ativador+condicao (opcional)</div>
-      <canvas id="cv2" width="380" height="420"></canvas>
-    </div>
-    <div class="panel">
-      <div class="help" style="margin-bottom:6px;">FRAME 3 // NPC gigante 3D — cada funcao e uma parte do corpo</div>
-      <canvas id="cv3" width="380" height="420"></canvas>
+      <div class="help" style="margin-bottom:6px;">RELATÓRIO // muralhas, grupos, gigantes, torres e possibilidades</div>
+      <pre id="report"></pre>
     </div>
   </div>
   <div class="panel help" id="status"></div>
@@ -57,126 +58,300 @@
 (function () {
   "use strict";
 
-  const N = 10;
+  const SEGMENTS = 16;
+  const NPCS_PER_WALL = 3;
+  const WALL_HEIGHT = 2.4;
   const NEAR_CLIP = 0.25;
+  const WALL_COLORS = ["#38bdf8", "#fb923c", "#4ade80"];
+  const WALL_NAMES = ["Muralha Central", "Muralha Oeste", "Muralha Leste"];
   const $ = (id) => document.getElementById(id);
-  const cv1 = $("cv1");
-  const cv2 = $("cv2");
-  const cv3 = $("cv3");
-  const ctx1 = cv1.getContext("2d");
-  const ctx2 = cv2.getContext("2d");
-  const ctx3 = cv3.getContext("2d");
+  const cv = $("cv");
+  const ctx = cv.getContext("2d");
 
+  let walls = [];
   let npcs = [];
-  let simples = [];
-  let komplexas = [];
-  let condicoes = 0;
-  let circulo = { simplesOrder: [], complexasOrder: [], complete: false, announced: false };
-  let giant = { x: 60, moving: false, parts: { pernas: 0, bracos: 0, tronco: 0, cabeca: 0 } };
+  let giants = [];
+  let towers = [];
+  let unlocked = [];
   let logs = [];
   let running = false;
   let speed = 1;
-  let npcTimer = 0;
-  let comboTimer = 0;
-  let nextComplexId = 1;
   let simTime = 0;
   let camYaw = 0.7;
-
-  const cellKey = (x, y) => x + y * N;
-  const inBounds = (x, y) => x >= 0 && x < N && y >= 0 && y < N;
-  const wx = (x) => x - (N - 1) / 2;
-  const wz = (z) => z - (N - 1) / 2;
+  let nextGiantId = 1;
+  let nextExpeditionId = 1;
+  let giantsDiscovered = 0;
 
   function pushLog(text) {
     logs.unshift(text);
-    if (logs.length > 30) logs.pop();
-    $("log").innerHTML = logs.slice(0, 8).map((l) => `<div>${l}</div>`).join("");
+    if (logs.length > 40) logs.pop();
+    $("log").innerHTML = logs.slice(0, 10).map((l) => `<div>${l}</div>`).join("");
   }
 
-  function neighbors(x, y) {
-    const out = [];
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        if (inBounds(x + dx, y + dy)) out.push({ x: x + dx, y: y + dy });
-      }
-    }
-    return out;
+  function wallCenter(index) {
+    return [
+      { x: 0, z: 0 },
+      { x: -6, z: 4 },
+      { x: 6, z: 4 }
+    ][index];
   }
 
-  function isBlocked(x, y) {
-    return npcs.some((n) => n.x === x && n.y === y);
+  function wallRadius(index) {
+    return index === 0 ? 2.4 : 3.4;
   }
 
-  function simplePossible(x, y) {
-    if (isBlocked(x, y)) return false;
-    return neighbors(x, y).some((c) => !isBlocked(c.x, c.y));
-  }
-
-  function makeNPC(i) {
-    return { id: i, x: Math.floor(Math.random() * N), y: Math.floor(Math.random() * N) };
-  }
-
-  function moveNPCs() {
-    for (const npc of npcs) {
-      if (!simplePossible(npc.x, npc.y)) continue;
-      const opts = neighbors(npc.x, npc.y).filter((c) => !isBlocked(c.x, c.y));
-      if (opts.length === 0) continue;
-      const c = opts[Math.floor(Math.random() * opts.length)];
-      npc.x = c.x;
-      npc.y = c.y;
-    }
-  }
-
-  function buildCombo(withCond) {
-    if (withCond) {
-      const targets = [];
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          if (simplePossible(x, y)) targets.push({ x, y });
-        }
-      }
-      const chosen = targets.sort(() => Math.random() - 0.5).slice(0, 3);
-      komplexas.push({ id: nextComplexId++, bases: simples.map((s) => s.cell), targets: chosen });
-      condicoes++;
-      pushLog(`Triangulo complexo #${nextComplexId - 1} construido em 3D: multiplas funcoes em ${chosen.length} cubos.`);
-    } else {
-      const x = Math.floor(Math.random() * N);
-      const y = Math.floor(Math.random() * N);
-      simples.push({ cell: cellKey(x, y), possible: simplePossible(x, y) });
-      pushLog(`Quadrado simples 3D construido: movimento ${simplePossible(x, y) ? "posivel" : "impossivel"}.`);
-    }
-    updateCirculo();
-  }
-
-  function updateCirculo() {
-    circulo.simplesOrder = simples.map((s) => s.cell).sort((a, b) => a - b);
-    circulo.complexasOrder = komplexas.map((c) => c.id).sort((a, b) => a - b);
-    circulo.complete = simples.length >= 3 && komplexas.length >= 1;
-    if (circulo.complete && !circulo.announced) {
-      circulo.announced = true;
-      pushLog("Circulo 3D completo: sequencias ordenadas de funcoes simples e complexas.");
-    }
-  }
-
-  function giantCanMove() {
-    return circulo.complete && komplexas.length >= 1;
-  }
-
-  function updateGiant(dt) {
-    giant.parts = {
-      pernas: simples.length,
-      bracos: komplexas.length,
-      tronco: condicoes,
-      cabeca: circulo.complete ? 1 : 0
+  function segmentPoint(wall, index) {
+    const angle = index / SEGMENTS * Math.PI * 2;
+    return {
+      x: wall.center.x + Math.cos(angle) * wall.radius,
+      y: 0,
+      z: wall.center.z + Math.sin(angle) * wall.radius,
+      angle
     };
-    if (giantCanMove() && !giant.moving) {
-      giant.moving = true;
-      pushLog("NPC gigante 3D se move: funcoes construidas no frame 2.");
+  }
+
+  function makeWall(index) {
+    const center = wallCenter(index);
+    const wall = {
+      id: index,
+      name: WALL_NAMES[index],
+      center,
+      radius: wallRadius(index),
+      height: WALL_HEIGHT,
+      color: WALL_COLORS[index],
+      segments: [],
+      complete: false
+    };
+    for (let i = 0; i < SEGMENTS; i++) {
+      const built = i % 4 !== 0;
+      wall.segments.push({
+        index: i,
+        built,
+        hp: built ? 35 + (i * 17) % 50 : 0,
+        maxHp: 100
+      });
     }
-    if (giant.moving) {
-      giant.x += dt * 40 * speed;
-      if (giant.x >= 320) giant.moving = false;
+    return wall;
+  }
+
+  function makeNPC(wall, i) {
+    const angle = i / NPCS_PER_WALL * Math.PI * 2;
+    return {
+      id: wall.id * NPCS_PER_WALL + i + 1,
+      wallId: wall.id,
+      role: "repair",
+      x: wall.center.x + Math.cos(angle) * 1.2,
+      y: 0,
+      z: wall.center.z + Math.sin(angle) * 1.2,
+      target: null,
+      wait: Math.random(),
+      speed: 2.2 + i * 0.25,
+      expeditions: 0,
+      color: wall.color
+    };
+  }
+
+  function reset() {
+    walls = [0, 1, 2].map(makeWall);
+    npcs = [];
+    for (const wall of walls) {
+      for (let i = 0; i < NPCS_PER_WALL; i++) npcs.push(makeNPC(wall, i));
+    }
+    giants = [];
+    towers = walls.map((wall) => ({ wallId: wall.id, x: wall.center.x, z: wall.center.z, pieces: 0, levels: 0 }));
+    unlocked = [];
+    logs = [];
+    nextGiantId = 1;
+    nextExpeditionId = 1;
+    giantsDiscovered = 0;
+    running = false;
+    simTime = 0;
+    $("btnPlay").textContent = "Iniciar idle";
+    pushLog("Três muralhas circulares iniciadas com grupos limitados de NPCs para reparo.");
+    render();
+    renderReport();
+  }
+
+  function moveToward(npc, target, dt) {
+    const dx = target.x - npc.x;
+    const dz = target.z - npc.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.22) return true;
+    const step = Math.min(dist, npc.speed * dt);
+    npc.x += dx / dist * step;
+    npc.z += dz / dist * step;
+    return false;
+  }
+
+  function wallNeedsRepair(wall) {
+    return wall.segments.find((s) => !s.built || s.hp < s.maxHp) || null;
+  }
+
+  function startExpedition(npc) {
+    const wall = walls[npc.wallId];
+    if (!wall.complete || npc.role === "explore" || npc.role === "return") return false;
+    const angle = (npc.id * 1.7 + nextExpeditionId * 0.9) % (Math.PI * 2);
+    const radius = explorationRadius();
+    npc.role = "explore";
+    npc.target = {
+      x: Math.cos(angle) * radius,
+      y: 0,
+      z: Math.sin(angle) * radius
+    };
+    npc.expeditionId = nextExpeditionId++;
+    npc.expeditions++;
+    pushLog(`NPC #${npc.id} saiu da ${wall.name} para expedição #${npc.expeditionId}.`);
+    return true;
+  }
+
+  function explorationRadius() {
+    let radius = 11;
+    if (unlocked.includes("ponte-de-observacao")) radius += 2;
+    if (unlocked.includes("torre-de-visao")) radius += 2;
+    return radius;
+  }
+
+  function discoverGiant(npc, forcedScale) {
+    if (!npc.target || npc.role !== "explore") return null;
+    const scale = forcedScale || (0.8 + Math.random() * 3.2);
+    const height = 1.5 * scale;
+    const giant = {
+      id: nextGiantId++,
+      name: `Gigante ${nextGiantId - 1}`,
+      x: npc.target.x + 0.8,
+      z: npc.target.z + 0.5,
+      scale,
+      height,
+      maiorQueMuralha: height > WALL_HEIGHT,
+      descobertaPor: npc.id,
+      muralha: npc.wallId
+    };
+    giantsDiscovered++;
+    giants.push(giant);
+    if (giants.length > 60) giants.shift();
+    npc.role = "return";
+    const wall = walls[npc.wallId];
+    npc.target = { x: wall.center.x, y: 0, z: wall.center.z };
+    if (!unlocked.includes("mapeamento-de-gigantes")) {
+      unlocked.push("mapeamento-de-gigantes");
+      pushLog("Nova possibilidade: mapeamento de gigantes liberado pelas expedições.");
+    }
+    pushLog(`Expedição #${npc.expeditionId}: descoberto ${giant.name}, altura ${height.toFixed(1)} | maior que a muralha: ${giant.maiorQueMuralha ? "sim" : "não"}.`);
+    renderReport();
+    return giant;
+  }
+
+  function checkUnlocks() {
+    const total = towers.reduce((sum, t) => sum + (t.pieces || t.levels), 0);
+    const possibilities = [
+      { at: 1, id: "torre-basica", label: "torre básica de observação" },
+      { at: 3, id: "ponte-de-observacao", label: "ponte de observação e alcance de expedição +2" },
+      { at: 6, id: "torre-de-visao", label: "torre de visão e alcance de expedição +2" },
+      { at: 9, id: "portal-de-expedicao", label: "portal de expedição e retorno mais rápido" }
+    ];
+    for (const possibility of possibilities) {
+      if (total >= possibility.at && !unlocked.includes(possibility.id)) {
+        unlocked.push(possibility.id);
+        pushLog(`Nova possibilidade desbloqueada: ${possibility.label}.`);
+      }
+    }
+  }
+
+  function finishExpedition(npc) {
+    if (npc.role !== "return") return false;
+    const tower = towers[npc.wallId];
+    tower.pieces++;
+    tower.levels = Math.min(12, tower.pieces);
+    const wall = walls[npc.wallId];
+    npc.role = "guarda";
+    npc.target = null;
+    npc.wait = unlocked.includes("portal-de-expedicao") ? 0.8 : 2;
+    npc.x = wall.center.x;
+    npc.z = wall.center.z;
+    checkUnlocks();
+    pushLog(`NPC #${npc.id} voltou da expedição #${npc.expeditionId}; peça de torre ${tower.pieces} construída na ${wall.name}.`);
+    renderReport();
+    return true;
+  }
+
+  function completeWalls() {
+    for (const wall of walls) {
+      for (const segment of wall.segments) {
+        segment.built = true;
+        segment.hp = segment.maxHp;
+      }
+      if (!wall.complete) {
+        wall.complete = true;
+        for (const npc of npcs.filter((n) => n.wallId === wall.id && n.role === "repair")) {
+          npc.role = "guarda";
+          npc.wait = 0.2 + npc.id * 0.05;
+        }
+        pushLog(`${wall.name} completa: grupo limitado liberado para expedições.`);
+      }
+    }
+    renderReport();
+  }
+
+  function expeditionNow() {
+    const wall = walls.find((w) => w.complete);
+    if (!wall) {
+      pushLog("Complete ao menos uma muralha antes de enviar uma expedição.");
+      return false;
+    }
+    const npc = npcs.find((n) => n.wallId === wall.id && (n.role === "guarda" || n.role === "repair"));
+    if (!npc) return false;
+    if (npc.role === "repair") npc.role = "guarda";
+    return startExpedition(npc);
+  }
+
+  function updateRepair(npc, dt) {
+    const wall = walls[npc.wallId];
+    if (wall.complete) {
+      npc.role = "guarda";
+      npc.wait = 0.5;
+      return;
+    }
+    const segment = wallNeedsRepair(wall);
+    if (!segment) {
+      wall.complete = true;
+      npc.role = "guarda";
+      npc.wait = 0.5;
+      pushLog(`${wall.name} completa: NPCs podem explorar.`);
+      return;
+    }
+    const point = segmentPoint(wall, segment.index);
+    if (!npc.target || npc.target.segment !== segment.index) npc.target = { x: point.x, y: 0, z: point.z, segment: segment.index };
+    if (moveToward(npc, npc.target, dt)) {
+      segment.hp = Math.min(segment.maxHp, segment.hp + 24 * dt);
+      if (segment.hp >= segment.maxHp) {
+        segment.built = true;
+        npc.target = null;
+        pushLog(`Segmento ${segment.index + 1}/${SEGMENTS} da ${wall.name} remontado.`);
+      }
+    }
+  }
+
+  function updateNPC(npc, dt) {
+    if (npc.wait > 0) {
+      npc.wait -= dt;
+      return;
+    }
+    if (npc.role === "repair") {
+      updateRepair(npc, dt);
+      return;
+    }
+    if (npc.role === "guarda") {
+      const wall = walls[npc.wallId];
+      if (wall.complete) startExpedition(npc);
+      else npc.role = "repair";
+      return;
+    }
+    if (npc.role === "explore") {
+      if (moveToward(npc, npc.target, dt)) discoverGiant(npc);
+      return;
+    }
+    if (npc.role === "return") {
+      if (moveToward(npc, npc.target, dt)) finishExpedition(npc);
     }
   }
 
@@ -184,28 +359,42 @@
     if (!running) return;
     const sdt = dt * speed;
     simTime += sdt;
-    camYaw += sdt * 0.05;
-    npcTimer += sdt;
-    comboTimer += sdt;
-    if (npcTimer >= 0.8) {
-      npcTimer = 0;
-      moveNPCs();
-    }
-    if (comboTimer >= 2) {
-      comboTimer = 0;
-      buildCombo(Math.random() < 0.5);
-    }
-    updateGiant(sdt);
+    camYaw += sdt * 0.035;
+    for (const npc of npcs) updateNPC(npc, sdt);
+  }
+
+  function getReport() {
+    return {
+      fase: walls.every((w) => w.complete) ? "exploracao" : "construcao",
+      muralhas: walls.map((w) => ({
+        id: w.id,
+        nome: w.name,
+        completa: w.complete,
+        segmentos: w.segments.filter((s) => s.built).length,
+        totalSegmentos: SEGMENTS,
+        grupo: npcs.filter((n) => n.wallId === w.id).length
+      })),
+      npcs: npcs.map((n) => ({ id: n.id, muralha: n.wallId, papel: n.role, expedicoes: n.expeditions })),
+      totalGigantes: giantsDiscovered,
+      gigantes: giants.map((g) => ({ id: g.id, altura: g.height, escala: g.scale, maiorQueMuralha: g.maiorQueMuralha })),
+      torres: towers.map((t) => ({ muralha: t.wallId, pecas: t.pieces, niveisVisuais: t.levels })),
+      posibilidades: unlocked,
+      alcanceExpedicao: explorationRadius()
+    };
+  }
+
+  function renderReport() {
+    $("report").textContent = JSON.stringify(getReport(), null, 2);
   }
 
   function makeBasis() {
-    const pitch = 0.6;
-    const dist = 18;
+    const pitch = 0.55;
+    const dist = 31;
     const sx = Math.sin(camYaw) * Math.cos(pitch);
     const sy = Math.sin(pitch);
     const sz = Math.cos(camYaw) * Math.cos(pitch);
     const pos = { x: sx * dist, y: 4 + sy * dist, z: sz * dist };
-    const target = { x: 0, y: 1.5, z: 0 };
+    const target = { x: 0, y: 2, z: 2 };
     const fx = target.x - pos.x;
     const fy = target.y - pos.y;
     const fz = target.z - pos.z;
@@ -241,17 +430,17 @@
     return { x: W * 0.5 + (cp.x / cp.z) * fov, y: H * 0.5 - (cp.y / cp.z) * fov, z: cp.z };
   }
 
-  function drawLine(ctx, W, H, a, b, basis, stroke, width) {
+  function drawLine(context, W, H, a, b, basis, stroke, width) {
     const pa = toCam(a, basis);
     const pb = toCam(b, basis);
     if (pa.z < NEAR_CLIP || pb.z < NEAR_CLIP) return;
     const fov = Math.min(W, H) * 0.85;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = width || 1;
-    ctx.beginPath();
-    ctx.moveTo(W * 0.5 + (pa.x / pa.z) * fov, H * 0.5 - (pa.y / pa.z) * fov);
-    ctx.lineTo(W * 0.5 + (pb.x / pb.z) * fov, H * 0.5 - (pb.y / pb.z) * fov);
-    ctx.stroke();
+    context.strokeStyle = stroke;
+    context.lineWidth = width || 1;
+    context.beginPath();
+    context.moveTo(W * 0.5 + (pa.x / pa.z) * fov, H * 0.5 - (pa.y / pa.z) * fov);
+    context.lineTo(W * 0.5 + (pb.x / pb.z) * fov, H * 0.5 - (pb.y / pb.z) * fov);
+    context.stroke();
   }
 
   function addBox(faces, cx, cy, cz, sx, sy, sz, fill, stroke) {
@@ -266,20 +455,22 @@
     for (const q of quads) faces.push({ pts: q.map((i) => corners[i]), color: fill, stroke: stroke || null });
   }
 
-  function addTetra(faces, cx, cy, cz, r, fill, stroke) {
+  function addOcta(faces, cx, cy, cz, r, fill, stroke) {
     const top = { x: cx, y: cy + r, z: cz };
-    const base = [
-      { x: cx + r, y: cy - r * 0.5, z: cz },
-      { x: cx - r * 0.5, y: cy - r * 0.5, z: cz + r * 0.87 },
-      { x: cx - r * 0.5, y: cy - r * 0.5, z: cz - r * 0.87 }
+    const bottom = { x: cx, y: cy - r, z: cz };
+    const eq = [
+      { x: cx + r, y: cy, z: cz }, { x: cx, y: cy, z: cz + r },
+      { x: cx - r, y: cy, z: cz }, { x: cx, y: cy, z: cz - r }
     ];
-    for (let i = 0; i < 3; i++) {
-      faces.push({ pts: [top, base[i], base[(i + 1) % 3]], color: fill, stroke: stroke || null });
-      faces.push({ pts: [base[0], base[1], base[2]], color: fill, stroke: stroke || null });
+    for (let i = 0; i < 4; i++) {
+      const a = eq[i];
+      const b = eq[(i + 1) % 4];
+      faces.push({ pts: [top, a, b], color: fill, stroke: stroke || null });
+      faces.push({ pts: [bottom, b, a], color: fill, stroke: stroke || null });
     }
   }
 
-  function drawFaces(ctx, W, H, faces, basis) {
+  function drawFaces(context, W, H, faces, basis) {
     const projected = [];
     for (const f of faces) {
       const pts = f.pts.map((p) => project(W, H, p, basis));
@@ -288,158 +479,112 @@
     }
     projected.sort((a, b) => b.z - a.z);
     for (const f of projected) {
-      ctx.beginPath();
-      ctx.moveTo(f.pts[0].x, f.pts[0].y);
-      for (let i = 1; i < f.pts.length; i++) ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      ctx.closePath();
-      ctx.fillStyle = f.color;
-      ctx.fill();
+      context.beginPath();
+      context.moveTo(f.pts[0].x, f.pts[0].y);
+      for (let i = 1; i < f.pts.length; i++) context.lineTo(f.pts[i].x, f.pts[i].y);
+      context.closePath();
+      context.fillStyle = f.color;
+      context.fill();
       if (f.stroke) {
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
+        context.strokeStyle = f.stroke;
+        context.lineWidth = 0.8;
+        context.stroke();
       }
     }
   }
 
-  function drawFloor(ctx, W, H, basis) {
-    const h = N / 2;
-    for (let i = 0; i <= N; i++) {
-      const p = -h + i;
-      drawLine(ctx, W, H, { x: -h, y: 0, z: p }, { x: h, y: 0, z: p }, basis, "rgba(148,163,184,0.12)", 1);
-      drawLine(ctx, W, H, { x: p, y: 0, z: -h }, { x: p, y: 0, z: h }, basis, "rgba(148,163,184,0.12)", 1);
+  function drawFloor(W, H, basis) {
+    for (let i = -14; i <= 14; i += 2) {
+      drawLine(ctx, W, H, { x: i, y: 0, z: -12 }, { x: i, y: 0, z: 14 }, basis, "rgba(148,163,184,0.12)", 1);
+      drawLine(ctx, W, H, { x: -14, y: 0, z: i }, { x: 14, y: 0, z: i }, basis, "rgba(148,163,184,0.12)", 1);
     }
   }
 
-  function drawNPC(faces, npc, scale) {
+  function drawWalls(faces, W, H, basis) {
+    for (const wall of walls) {
+      for (let i = 0; i < SEGMENTS; i++) {
+        const a = segmentPoint(wall, i);
+        const b = segmentPoint(wall, (i + 1) % SEGMENTS);
+        drawLine(ctx, W, H, { x: a.x, y: 0.03, z: a.z }, { x: b.x, y: 0.03, z: b.z }, basis, wall.color, 1);
+        const segment = wall.segments[i];
+        if (!segment.built && segment.hp <= 0) continue;
+        const height = Math.max(0.12, wall.height * segment.hp / segment.maxHp);
+        addBox(faces, a.x, height / 2, a.z, 0.72, height, 0.52, wall.color, "rgba(0,0,0,0.35)");
+      }
+      const label = project(W, H, { x: wall.center.x, y: wall.height + 0.8, z: wall.center.z }, basis);
+      if (label) {
+        ctx.fillStyle = wall.color;
+        ctx.font = "11px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${wall.name}${wall.complete ? " ✓" : ""}`, label.x, label.y);
+      }
+    }
+  }
+
+  function drawNPC(faces, npc, scale, color) {
     const s = scale || 1;
-    const x = wx(npc.x);
-    const z = wz(npc.y);
-    const swing = Math.sin(simTime * 8 + npc.id) * 0.14 * s;
-    addBox(faces, x + swing, 0.22 * s, z, 0.13 * s, 0.44 * s, 0.13 * s, "#334155");
-    addBox(faces, x - swing, 0.22 * s, z, 0.13 * s, 0.44 * s, 0.13 * s, "#334155");
-    addBox(faces, x, 0.72 * s, z, 0.42 * s, 0.56 * s, 0.26 * s, "#38bdf8");
-    addBox(faces, x + 0.28 * s, 0.85 * s, z, 0.1 * s, 0.5 * s, 0.1 * s, "#38bdf8");
-    addBox(faces, x - 0.28 * s, 0.85 * s, z, 0.1 * s, 0.5 * s, 0.1 * s, "#38bdf8");
-    addBox(faces, x, 1.18 * s, z, 0.26 * s, 0.26 * s, 0.26 * s, "#f1c27d");
-    addBox(faces, x, 1.38 * s, z, 0.34 * s, 0.12 * s, 0.34 * s, "#1e293b");
+    const swing = Math.sin(simTime * 8 + npc.id) * 0.12 * s;
+    const bodyColor = color || npc.color;
+    addBox(faces, npc.x + swing, npc.y + 0.22 * s, npc.z, 0.13 * s, 0.44 * s, 0.13 * s, "#334155");
+    addBox(faces, npc.x - swing, npc.y + 0.22 * s, npc.z, 0.13 * s, 0.44 * s, 0.13 * s, "#334155");
+    addBox(faces, npc.x, npc.y + 0.72 * s, npc.z, 0.42 * s, 0.56 * s, 0.26 * s, bodyColor);
+    addBox(faces, npc.x + 0.28 * s, npc.y + 0.85 * s, npc.z, 0.1 * s, 0.5 * s, 0.1 * s, bodyColor);
+    addBox(faces, npc.x - 0.28 * s, npc.y + 0.85 * s, npc.z, 0.1 * s, 0.5 * s, 0.1 * s, bodyColor);
+    addBox(faces, npc.x, npc.y + 1.18 * s, npc.z, 0.26 * s, 0.26 * s, 0.26 * s, "#f1c27d");
+    addBox(faces, npc.x, npc.y + 1.38 * s, npc.z, 0.34 * s, 0.12 * s, 0.34 * s, "#1e293b");
   }
 
-  function renderFrame1() {
-    const W = cv1.width;
-    const H = cv1.height;
-    const basis = makeBasis();
-    ctx1.fillStyle = "#050810";
-    ctx1.fillRect(0, 0, W, H);
-    drawFloor(ctx1, W, H, basis);
-    const faces = [];
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        if (simplePossible(x, y)) {
-          addBox(faces, wx(x), 0.03, wz(y), 0.7, 0.06, 0.7, "rgba(74,222,128,0.35)", "#4ade80");
-        }
+  function drawTowers(faces) {
+    for (const tower of towers) {
+      for (let level = 0; level < tower.levels; level++) {
+        const width = Math.max(0.35, 1.2 - level * 0.08);
+        addBox(faces, tower.x, 0.25 + level * 0.48, tower.z, width, 0.44, width, level % 2 ? "#a78bfa" : "#c084fc", "#312e81");
+      }
+      if (tower.levels > 0) addOcta(faces, tower.x, 0.5 + tower.levels * 0.48, tower.z, 0.25, "#fef08a", "#f59e0b");
+    }
+  }
+
+  function drawGiants(faces, W, H, basis) {
+    for (const giant of giants) {
+      drawNPC(faces, { id: giant.id, x: giant.x, y: 0, z: giant.z, color: "#fb7185" }, giant.scale, giant.maiorQueMuralha ? "#fb7185" : "#c084fc");
+      const p = project(W, H, { x: giant.x, y: giant.height + 0.4, z: giant.z }, basis);
+      if (p) {
+        ctx.fillStyle = giant.maiorQueMuralha ? "#fb7185" : "#c084fc";
+        ctx.font = "10px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${giant.name} ${giant.height.toFixed(1)}`, p.x, p.y);
       }
     }
+  }
+
+  function renderScene() {
+    const W = cv.width;
+    const H = cv.height;
+    const basis = makeBasis();
+    ctx.fillStyle = "#050810";
+    ctx.fillRect(0, 0, W, H);
+    drawFloor(W, H, basis);
+    const faces = [];
+    drawWalls(faces, W, H, basis);
+    drawTowers(faces);
     for (const npc of npcs) drawNPC(faces, npc, 1);
-    drawFaces(ctx1, W, H, faces, basis);
-    ctx1.fillStyle = "#94a3b8";
-    ctx1.font = "10px monospace";
-    ctx1.textAlign = "left";
-    ctx1.fillText("Quadrados verdes 3D = movimento possivel", 10, H - 10);
-  }
-
-  function renderFrame2() {
-    const W = cv2.width;
-    const H = cv2.height;
-    const basis = makeBasis();
-    ctx2.fillStyle = "#050810";
-    ctx2.fillRect(0, 0, W, H);
-    drawFloor(ctx2, W, H, basis);
-    const faces = [];
-    simples.forEach((s, i) => {
-      addBox(faces, -4 + i * 1.4, 0.3, -3, 0.8, 0.6, 0.8, s.possible ? "#4ade80" : "#fb923c", "#0f172a");
-    });
-    komplexas.forEach((c, i) => {
-      addTetra(faces, -4 + i * 1.8, 0.8, 0, 0.6, "#a78bfa", "#0f172a");
-    });
-    const cx = 0;
-    const cz = 3;
-    const R = 2.2;
-    circulo.simplesOrder.forEach((cell, i) => {
-      const a = (i / Math.max(1, circulo.simplesOrder.length)) * Math.PI * 2;
-      addBox(faces, cx + Math.cos(a) * R, 0.4, cz + Math.sin(a) * R, 0.35, 0.35, 0.35, "#38bdf8");
-    });
-    circulo.complexasOrder.forEach((id, i) => {
-      const a = (i / Math.max(1, circulo.complexasOrder.length)) * Math.PI * 2 + 0.4;
-      addTetra(faces, cx + Math.cos(a) * (R + 0.8), 0.6, cz + Math.sin(a) * (R + 0.8), 0.3, "#a78bfa");
-    });
-    drawFaces(ctx2, W, H, faces, basis);
-    ctx2.fillStyle = circulo.complete ? "#4ade80" : "#94a3b8";
-    ctx2.font = "11px monospace";
-    ctx2.textAlign = "center";
-    ctx2.fillText(circulo.complete ? "CIRCULO 3D COMPLETO" : "CIRCULO 3D em formacao", W / 2, H - 30);
-    ctx2.font = "9px monospace";
-    ctx2.fillText(`simples: [${circulo.simplesOrder.join(",")}] complejas: [${circulo.complexasOrder.join(",")}]`, W / 2, H - 14);
-  }
-
-  function renderFrame3() {
-    const W = cv3.width;
-    const H = cv3.height;
-    const basis = makeBasis();
-    ctx3.fillStyle = "#050810";
-    ctx3.fillRect(0, 0, W, H);
-    drawFloor(ctx3, W, H, basis);
-    const faces = [];
-    const gx = (giant.x / 320) * 10 - 5;
-    const p = giant.parts;
-    const active = (v) => (v > 0 ? "#4ade80" : "#475569");
-    const s = 2.2;
-    addBox(faces, gx - 0.5 * s, 0.22 * s, 0, 0.18 * s, 0.44 * s, 0.18 * s, active(p.pernas));
-    addBox(faces, gx + 0.5 * s, 0.22 * s, 0, 0.18 * s, 0.44 * s, 0.18 * s, active(p.pernas));
-    addBox(faces, gx, 0.72 * s, 0, 0.42 * s, 0.56 * s, 0.26 * s, active(p.tronco));
-    addBox(faces, gx + 0.65 * s, 0.85 * s, 0, 0.12 * s, 0.5 * s, 0.12 * s, active(p.bracos));
-    addBox(faces, gx - 0.65 * s, 0.85 * s, 0, 0.12 * s, 0.5 * s, 0.12 * s, active(p.bracos));
-    addBox(faces, gx, 1.18 * s, 0, 0.3 * s, 0.3 * s, 0.3 * s, active(p.cabeca));
-    addBox(faces, gx, 1.4 * s, 0, 0.4 * s, 0.12 * s, 0.4 * s, "#1e293b");
-    drawFaces(ctx3, W, H, faces, basis);
-    ctx3.fillStyle = giantCanMove() ? "#4ade80" : "#fb923c";
-    ctx3.font = "11px monospace";
-    ctx3.textAlign = "center";
-    ctx3.fillText(giantCanMove() ? "NPC GIGANTE 3D PODE SE MOVER" : "NPC gigante 3D parado", W / 2, 24);
-    ctx3.fillStyle = "#94a3b8";
-    ctx3.font = "9px monospace";
-    ctx3.fillText(`pernas=${p.pernas} bracos=${p.bracos} tronco=${p.tronco} cabeca=${p.cabeca}`, W / 2, H - 12);
+    drawGiants(faces, W, H, basis);
+    drawFaces(ctx, W, H, faces, basis);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(`Torres: ${towers.reduce((sum, t) => sum + (t.pieces || t.levels), 0)} peças | Gigantes: ${giants.length} | Possibilidades: ${unlocked.length}`, 12, H - 12);
   }
 
   function renderStatus() {
-    $("status").innerHTML =
-      `Quadrados: ${simples.length} | Triangulos: ${komplexas.length} | Condicoes: ${condicoes} | ` +
-      `Circulo 3D: ${circulo.complete ? "completo" : "em formacao"} | Gigante 3D: ${giantCanMove() ? "pode mover" : "parado"}`;
+    const complete = walls.filter((w) => w.complete).length;
+    const exploring = npcs.filter((n) => n.role === "explore" || n.role === "return").length;
+    $("status").innerHTML = `Muralhas prontas: ${complete}/3 | NPCs em expedição/retorno: ${exploring} | Gigantes: ${giants.length} | Peças de torre: ${towers.reduce((sum, t) => sum + (t.pieces || t.levels), 0)}`;
   }
 
   function render() {
-    renderFrame1();
-    renderFrame2();
-    renderFrame3();
+    renderScene();
     renderStatus();
-  }
-
-  function reset() {
-    npcs = [0, 1, 2].map(makeNPC);
-    simples = [];
-    komplexas = [];
-    condicoes = 0;
-    circulo = { simplesOrder: [], complexasOrder: [], complete: false, announced: false };
-    giant = { x: 60, moving: false, parts: { pernas: 0, bracos: 0, tronco: 0, cabeca: 0 } };
-    logs = [];
-    nextComplexId = 1;
-    running = false;
-    npcTimer = 0;
-    comboTimer = 0;
-    simTime = 0;
-    $("btnPlay").textContent = "Iniciar";
-    pushLog("Formas 3D pronto.");
-    render();
   }
 
   let lastFrame = performance.now();
@@ -453,7 +598,7 @@
 
   $("btnPlay").addEventListener("click", () => {
     running = !running;
-    $("btnPlay").textContent = running ? "Pausar" : "Iniciar";
+    $("btnPlay").textContent = running ? "Pausar" : "Iniciar idle";
     $("btnPlay").classList.toggle("active", running);
   });
   document.querySelectorAll("[data-speed]").forEach((b) => {
@@ -463,17 +608,18 @@
       b.classList.add("active");
     });
   });
-  $("btnCombo").addEventListener("click", () => buildCombo(Math.random() < 0.5));
+  $("btnComplete").addEventListener("click", completeWalls);
+  $("btnExpedition").addEventListener("click", expeditionNow);
+  $("btnReport").addEventListener("click", renderReport);
   $("btnReset").addEventListener("click", reset);
 
   reset();
   requestAnimationFrame(loop);
 
-  globalThis.__formas3d = {
-    update, render, reset, buildCombo, simplePossible, moveNPCs, updateCirculo,
-    getSimples: () => simples, getKomplexas: () => komplexas, getCirculo: () => circulo,
-    getGiant: () => giant, getNpcs: () => npcs, getLogs: () => logs,
-    giantCanMove,
+  globalThis.__muralhas3d = {
+    update, render, reset, completeWalls, startExpedition, discoverGiant, finishExpedition, expeditionNow,
+    getReport, getWalls: () => walls, getNpcs: () => npcs, getGiants: () => giants,
+    getTowers: () => towers, getUnlocked: () => unlocked, getLogs: () => logs,
     setRunning: (v) => { running = v; },
     setSpeed: (v) => { speed = v; }
   };
