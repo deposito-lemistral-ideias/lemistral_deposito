@@ -17,12 +17,51 @@
   }
   #scene {
     position: fixed;
-    inset: 0;
-    width: 100vw;
+    top: 0;
+    left: 0;
+    width: calc(100vw - 320px);
     height: 100vh;
     display: block;
     cursor: grab;
   }
+  #sidebar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 320px;
+    height: 100vh;
+    overflow-y: auto;
+    background: rgba(7, 11, 20, 0.94);
+    border-left: 1px solid rgba(148, 163, 184, 0.25);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 20;
+    font-size: 11px;
+  }
+  .side-panel {
+    background: rgba(10, 16, 30, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 8px;
+    padding: 8px;
+  }
+  .side-title {
+    color: #7dd3fc;
+    font-weight: 700;
+    margin-bottom: 6px;
+    letter-spacing: 1px;
+  }
+  .side-canvas {
+    width: 100%;
+    background: #050810;
+    border-radius: 6px;
+    display: block;
+  }
+  #dialogueLog div { margin-bottom: 4px; line-height: 1.35; }
+  .phase-item { padding: 2px 4px; border-radius: 4px; }
+  .phase-item.current { background: rgba(2, 132, 199, 0.35); }
+  .locked { color: #64748b; }
   #scene:active { cursor: grabbing; }
   .hud-top {
     position: fixed;
@@ -120,6 +159,8 @@
 <div class="hud-top">
   <div class="panel">
     <span class="badge" id="eraBadge">Era 1: Sopa Primordial</span>
+    <span class="badge" id="faseBadge">Fase 1/5</span>
+    <span class="badge warn" id="planBadge">FREE · non-paying</span>
     <span class="badge" id="turnoBadge">Turno: 0</span>
     <span class="badge" id="meteorBadge">Meteoros: 0 | Anulados: 0</span>
     <span class="badge" id="mundBadge">Massa Mundial: --</span>
@@ -133,6 +174,7 @@
     <button class="speed-btn" data-speed="8">8x</button>
     <button id="btnCamera" class="active">Camera: Orbita</button>
     <button id="btnMeteor">Disparar Meteoro</button>
+    <button id="btnNextPhase">Próxima Fase</button>
     <button id="btnSkipTurns">+250 Turnos</button>
     <button id="btnEntropy">Pulso Entropia</button>
     <button id="btnReset">Reiniciar</button>
@@ -149,6 +191,34 @@
     <div class="help">Arraste para girar | Scroll: zoom | WASD/Setas: mover | O: alternar camera | Clique: inspecionar cubico</div>
   </div>
   <div class="panel" id="inspector"></div>
+</div>
+
+<div id="sidebar">
+  <div class="side-panel">
+    <div class="side-title">GENESE-3D v2.4 // FREE</div>
+    <div class="help" id="sysInfo"></div>
+  </div>
+  <div class="side-panel">
+    <div class="side-title">MAPA 2D // VISTA TOPO</div>
+    <canvas id="miniMap" class="side-canvas" width="300" height="300"></canvas>
+  </div>
+  <div class="side-panel">
+    <div class="side-title">MASSA MUNDIAL x ESPACIAL (t)</div>
+    <canvas id="graphMass" class="side-canvas" width="300" height="120"></canvas>
+  </div>
+  <div class="side-panel">
+    <div class="side-title">ELEMENTOS E QUADRANTES (t)</div>
+    <canvas id="graphElements" class="side-canvas" width="300" height="200"></canvas>
+  </div>
+  <div class="side-panel">
+    <div class="side-title">FASES DA NARRATIVA</div>
+    <div id="phaseList"></div>
+    <div class="help" id="phaseFact" style="margin-top:6px;"></div>
+  </div>
+  <div class="side-panel">
+    <div class="side-title">CONSOLE DE DIALOGOS // NPC</div>
+    <div id="dialogueLog"></div>
+  </div>
 </div>
 
 <script>
@@ -190,6 +260,60 @@
     "Era 9: Era da Informacao",
     "Era 10: Singularidade & Rede Neural"
   ];
+  const SIDEBAR_W = 320;
+  const PHASE_TURNS = 1500;
+  const NPC_DEFS = [
+    { name: "Platon", color: "#a78bfa", hatColor: "#34d399", skin: "#f1c27d", ambient: ["As sombras da caverna...", "Conhecimento e lembranca"] },
+    { name: "Aristoteles", color: "#2dd4bf", hatColor: "#f8fafc", skin: "#f1c27d", ambient: ["Tudo tem uma causa final", "A escala da natureza"] },
+    { name: "Newton", color: "#60a5fa", hatColor: "#1e293b", skin: "#f1c27d", ambient: ["A maca cai sempre", "Flutuar era mais legal..."] },
+    { name: "Darwin", color: "#a3e635", hatColor: "#78350f", skin: "#f1c27d", ambient: ["Selecao natural age", "Variacoes herdam"] },
+    { name: "Nicomaco", color: "#94a3b8", hatColor: "#475569", skin: "#f1c27d", ambient: ["Sou medico...", "Curo corpos, nao alas"] }
+  ];
+  const PHASES = [
+    {
+      title: "Fase 1: A Caverna de Plato",
+      fact: "Fato: a alegoria esta em 'A Republica', livro VII. Crateras de impacto existem; cavernas comuns sao formadas pela agua (karst).",
+      lines: {
+        Platon: ["Minha caverna era de sombras... e se fossem crateras de meteoros?", "O que vemos e apenas a sombra do ser", "Os meteoros caem e a entropia acorda"],
+        Aristoteles: ["Na minha escala da natureza, tudo tem lugar", "Classificar e dar nome as coisas"]
+      }
+    },
+    {
+      title: "Fase 2: A Maca de Newton",
+      fact: "Fato: Newton formulou a gravitacao universal no Principia (1687). A historia da maca e provavelmente lenda.",
+      lines: {
+        Newton: ["A maca cai... e a lua tambem cai!", "Antes tudo flutuava... que tedio!", "Gravidade universal: tudo atrai tudo"],
+        Darwin: ["Variacao herda... selecao faz o resto"]
+      }
+    },
+    {
+      title: "Fase 3: O DNA de Darwin",
+      fact: "Fato: DNA identificado em 1869 (Miescher); estrutura decifrada em 1953 (Watson, Crick, Franklin). Darwin morreu em 1882.",
+      lines: {
+        Darwin: ["Minha teoria veio de observacoes, nao de machados", "O DNA so foi identificado depois da minha morte", "1869: Miescher. 1953: a dupla helice... e Franklin"],
+        Newton: ["Gravitei tudo... ate a maca"]
+      }
+    },
+    {
+      title: "Fase 4: O Filho de Nicomaco",
+      fact: "Fato: Aristoteles (384-322 a.C.) foi aluno de Plato. Nicomaco, seu pai, era medico.",
+      lines: {
+        Aristoteles: ["Sou aluno de Plato... e filho de Nicomaco, medico", "A alma tem partes: racional e irracional"],
+        Nicomaco: ["Sou medico... curo corpos, nao alas", "Heranca genetica nao conversa com os mortos"]
+      }
+    },
+    {
+      title: "Fase 5: Singularidade Free",
+      fact: "Versao FREE (non-paying): as fases 1-5 estao liberadas. Fase 6 = PREMIUM (em breve).",
+      lines: {
+        Platon: ["E a caverna de todos... e agora?"],
+        Darwin: ["Evolucao nao para em versao free"],
+        Newton: ["Premium? Nem a maca cai la"],
+        Aristoteles: ["A ordem do cosmo continua"],
+        Nicomaco: ["Free por enquanto..."]
+      }
+    }
+  ];
 
   const canvas = document.getElementById("scene");
   const ctx = canvas.getContext("2d");
@@ -199,7 +323,7 @@
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   function resizeCanvas() {
-    viewW = window.innerWidth;
+    viewW = Math.max(320, window.innerWidth - SIDEBAR_W);
     viewH = window.innerHeight;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(viewW * dpr);
@@ -233,6 +357,13 @@
   let shockwaves = [];
   let quadrants = [];
   let reservoir = 0;
+  let npcs = [];
+  let phaseIndex = 0;
+  let phaseTurn = 0;
+  let dialogueLog = [];
+  let massHistory = [];
+  let histTimer = 0;
+  let frameCount = 0;
 
   const idx = (x, y, z) => x + SX * z + SX * SZ * y;
   const wxOf = (x) => (x + 0.5) * CELL - HALF_X;
@@ -341,6 +472,14 @@
       laps: 0,
       nitro: false
     }));
+
+    createNPCs();
+    phaseIndex = 0;
+    phaseTurn = 0;
+    dialogueLog = [];
+    massHistory = [];
+    histTimer = 0;
+    addDialogue("SISTEMA", PHASES[0].title);
 
     for (const v of voxels) {
       if (v.semMedida) continue;
@@ -635,6 +774,292 @@
     }
   }
 
+  function createNPCs() {
+    npcs = NPC_DEFS.map((d) => ({
+      name: d.name,
+      color: d.color,
+      hatColor: d.hatColor,
+      skin: d.skin,
+      ambient: d.ambient,
+      x: (Math.random() - 0.5) * (SX - 4),
+      z: (Math.random() - 0.5) * (SZ - 4),
+      tx: 0,
+      tz: 0,
+      angle: Math.random() * Math.PI * 2,
+      speed: 0.8 + Math.random() * 0.5,
+      walkPhase: Math.random() * 6,
+      idleTimer: Math.random() * 2,
+      talkCd: 2 + Math.random() * 4,
+      talking: false,
+      talkTimer: 0,
+      partner: null,
+      line: null,
+      lineTimer: 0,
+      lineIdx: 0
+    }));
+    for (const n of npcs) pickNpcTarget(n);
+  }
+
+  function pickNpcTarget(n) {
+    n.tx = (Math.random() - 0.5) * (SX - 2);
+    n.tz = (Math.random() - 0.5) * (SZ - 2);
+  }
+
+  function addDialogue(speaker, text, color) {
+    dialogueLog.push({ speaker, text, color: color || "#7dd3fc" });
+    if (dialogueLog.length > 40) dialogueLog.shift();
+  }
+
+  function npcSay(n, text) {
+    n.line = text;
+    n.lineTimer = 6;
+    addDialogue(n.name, text, n.color);
+  }
+
+  function nextNpcLine(n) {
+    const lines = PHASES[phaseIndex].lines[n.name];
+    const pool = lines && lines.length ? lines : n.ambient;
+    const text = pool[n.lineIdx % pool.length];
+    n.lineIdx += 1;
+    return text;
+  }
+
+  function startConversation(a, b) {
+    a.talking = true;
+    b.talking = true;
+    a.talkTimer = 7;
+    b.talkTimer = 7;
+    a.partner = b;
+    b.partner = a;
+    a.angle = Math.atan2(b.x - a.x, b.z - a.z);
+    b.angle = Math.atan2(a.x - b.x, a.z - b.z);
+    npcSay(a, nextNpcLine(a));
+    npcSay(b, nextNpcLine(b));
+    a.talkCd = 10;
+    b.talkCd = 10;
+  }
+
+  function updateNPCs(dt) {
+    for (const n of npcs) {
+      if (n.lineTimer > 0) {
+        n.lineTimer -= dt;
+        if (n.lineTimer <= 0) n.line = null;
+      }
+      if (n.talking) {
+        n.talkTimer -= dt;
+        if (n.partner) n.angle = Math.atan2(n.partner.x - n.x, n.partner.z - n.z);
+        if (n.talkTimer <= 0) {
+          n.talking = false;
+          n.partner = null;
+          n.talkCd = 6 + Math.random() * 6;
+        }
+        continue;
+      }
+      n.talkCd -= dt;
+      if (n.talkCd <= 0) {
+        const other = npcs.find((o) =>
+          o !== n && !o.talking && Math.hypot(o.x - n.x, o.z - n.z) < 2.5);
+        if (other) startConversation(n, other);
+        else n.talkCd = 1 + Math.random() * 2;
+      }
+      const dx = n.tx - n.x;
+      const dz = n.tz - n.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.25) {
+        n.idleTimer -= dt;
+        if (n.idleTimer <= 0) {
+          pickNpcTarget(n);
+          n.idleTimer = 1 + Math.random() * 3;
+        }
+      } else {
+        const fx = dx / dist;
+        const fz = dz / dist;
+        n.angle = Math.atan2(fx, fz);
+        n.x += fx * n.speed * dt;
+        n.z += fz * n.speed * dt;
+        n.walkPhase += dt * 7;
+      }
+    }
+  }
+
+  function nextPhase() {
+    phaseIndex = (phaseIndex + 1) % PHASES.length;
+    phaseTurn = 0;
+    for (const n of npcs) n.lineIdx = 0;
+    addDialogue("SISTEMA", PHASES[phaseIndex].title);
+  }
+
+  function drawNPCs(faces, basis) {
+    for (const n of npcs) {
+      const fx = Math.sin(n.angle);
+      const fz = Math.cos(n.angle);
+      const rx = Math.cos(n.angle);
+      const rz = -Math.sin(n.angle);
+      const moving = !n.talking && Math.hypot(n.tx - n.x, n.tz - n.z) >= 0.25;
+      const swing = moving ? Math.sin(n.walkPhase) * 0.16 : 0;
+      const y0 = SY;
+      addBox(faces, basis, n.x + rx * 0.11 + fx * swing, y0 + 0.22, n.z + rz * 0.11 + fz * swing, 0.13, 0.44, 0.13, "#334155");
+      addBox(faces, basis, n.x - rx * 0.11 - fx * swing, y0 + 0.22, n.z - rz * 0.11 - fz * swing, 0.13, 0.44, 0.13, "#334155");
+      addBox(faces, basis, n.x, y0 + 0.72, n.z, 0.42, 0.56, 0.26, n.color, "rgba(255,255,255,0.25)");
+      addBox(faces, basis, n.x + rx * 0.28 - fx * swing, y0 + 0.85, n.z + rz * 0.28 - fz * swing, 0.1, 0.5, 0.1, n.color);
+      addBox(faces, basis, n.x - rx * 0.28 + fx * swing, y0 + 0.85, n.z - rz * 0.28 + fz * swing, 0.1, 0.5, 0.1, n.color);
+      addBox(faces, basis, n.x, y0 + 1.18, n.z, 0.26, 0.26, 0.26, n.skin, "rgba(0,0,0,0.25)");
+      addBox(faces, basis, n.x, y0 + 1.38, n.z, 0.34, 0.12, 0.34, n.hatColor, "rgba(0,0,0,0.25)");
+      addBox(faces, basis, n.x, y0 + 1.31, n.z, 0.44, 0.04, 0.44, n.hatColor);
+    }
+  }
+
+  function drawNpcBubbles(basis) {
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    for (const n of npcs) {
+      if (!n.line) continue;
+      const p = projectPoint({ x: n.x, y: SY + 1.75, z: n.z }, basis);
+      if (!p) continue;
+      const w = ctx.measureText(n.line).width + 12;
+      const bx = p.x - w / 2;
+      const by = p.y - 26;
+      ctx.fillStyle = "rgba(10,16,30,0.88)";
+      ctx.fillRect(bx, by, w, 20);
+      ctx.strokeStyle = n.color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, w, 20);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillText(n.line, bx + 6, by + 14);
+    }
+    ctx.textAlign = "center";
+  }
+
+  function drawMinimap() {
+    const cv = document.getElementById("miniMap");
+    const c = cv.getContext("2d");
+    const S = cv.width / SX;
+    for (let z = 0; z < SZ; z++) {
+      for (let x = 0; x < SX; x++) {
+        const v = voxels[idx(x, SY - 1, z)];
+        let col = VOXEL_COLOR[dominantElement(v)];
+        if (v.semMedida) col = "#e879f9";
+        else if (v.impacted) col = "#2e1065";
+        c.fillStyle = col;
+        c.fillRect(x * S, z * S, S - 1, S - 1);
+      }
+    }
+    const toMap = (wx, wz) => ({
+      x: (wx + HALF_X) / (2 * HALF_X) * cv.width,
+      y: (wz + HALF_Z) / (2 * HALF_Z) * cv.height
+    });
+    for (const v of vehicles) {
+      const p = lanePoint(v.h, v.s);
+      const m = toMap(p.x, p.z);
+      c.fillStyle = LANES[v.lane].color;
+      c.fillRect(m.x - 2, m.y - 2, 4, 4);
+    }
+    for (const n of npcs) {
+      const m = toMap(n.x, n.z);
+      c.fillStyle = n.color;
+      c.beginPath();
+      c.arc(m.x, m.y, 3, 0, Math.PI * 2);
+      c.fill();
+    }
+    for (const mt of meteors) {
+      const m = toMap(mt.pos.x, mt.pos.z);
+      c.fillStyle = "#fb923c";
+      c.fillRect(Math.max(0, Math.min(cv.width - 4, m.x - 2)), Math.max(0, Math.min(cv.height - 4, m.y - 2)), 4, 4);
+      const t = toMap(wxOf(mt.target.x), wzOf(mt.target.z));
+      c.strokeStyle = "#f87171";
+      c.strokeRect(t.x - 3, t.y - 3, 6, 6);
+    }
+  }
+
+  function drawMassGraph() {
+    const cv = document.getElementById("graphMass");
+    const c = cv.getContext("2d");
+    const W = cv.width;
+    const H = cv.height;
+    c.fillStyle = "#050810";
+    c.fillRect(0, 0, W, H);
+    if (massHistory.length < 2) {
+      c.fillStyle = "#475569";
+      c.fillText("coletando dados...", 10, H / 2);
+      return;
+    }
+    const maxV = Math.max(...massHistory.map((h) => Math.max(h.mund, h.esp))) || 1;
+    const draw = (key, color) => {
+      c.strokeStyle = color;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      massHistory.forEach((h, i) => {
+        const x = i / (massHistory.length - 1) * W;
+        const y = H - (h[key] / maxV) * (H - 10) - 5;
+        if (i === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      });
+      c.stroke();
+    };
+    draw("mund", "#a3e635");
+    draw("esp", "#22d3ee");
+    c.fillStyle = "#a3e635";
+    c.fillText("Mundial", 8, 12);
+    c.fillStyle = "#22d3ee";
+    c.fillText("Espacial", 80, 12);
+  }
+
+  function drawElementGraph() {
+    const cv = document.getElementById("graphElements");
+    const c = cv.getContext("2d");
+    const W = cv.width;
+    const H = cv.height;
+    c.fillStyle = "#050810";
+    c.fillRect(0, 0, W, H);
+    const totals = {};
+    for (const k of ELEMENTS) totals[k] = 0;
+    for (const v of voxels) {
+      if (v.semMedida) continue;
+      for (const k of ELEMENTS) totals[k] += v[k];
+    }
+    const maxV = Math.max(...ELEMENTS.map((k) => totals[k]), 1);
+    ELEMENTS.forEach((k, i) => {
+      const y = 8 + i * 20;
+      const w = totals[k] / maxV * (W - 110);
+      c.fillStyle = ELEM_COLOR[k];
+      c.fillRect(70, y, w, 12);
+      c.fillStyle = "#cbd5e1";
+      c.fillText(`${ELEM_LABEL[k]} ${(totals[k] / 1000).toFixed(1)}t`, 4, y + 10);
+    });
+    const qMax = Math.max(...quadrants.map((q) => q.mass), 1);
+    const qy = 8 + ELEMENTS.length * 20 + 6;
+    quadrants.forEach((q, i) => {
+      const y = qy + i * 16;
+      const w = q.mass / qMax * (W - 110);
+      c.fillStyle = "#818cf8";
+      c.fillRect(70, y, w, 10);
+      c.fillStyle = "#cbd5e1";
+      c.fillText(`Q${i + 1} ${(q.mass / 1000).toFixed(1)}t`, 4, y + 9);
+    });
+  }
+
+  function updateSidePanels() {
+    frameCount += 1;
+    document.getElementById("sysInfo").innerHTML =
+      `PLANO: <b style="color:#fdba74">FREE (non-paying)</b><br/>` +
+      `FASE: ${phaseIndex + 1}/${PHASES.length} | TURNO: ${Math.floor(turnCounter)}<br/>` +
+      `METEOROS: ${meteors.length} | ANULADOS: ${annihilatedCount}<br/>` +
+      `MUNDIAL: ${fmt(massaMundial())} | ESPACIAL: ${fmt(massaEspacial())}<br/>` +
+      `RESERVATORIO: ${fmt(reservoir)} | VEICULOS: ${fmt(massaVeiculos())}`;
+    drawMinimap();
+    document.getElementById("phaseList").innerHTML = PHASES.map((p, i) =>
+      `<div class="phase-item${i === phaseIndex ? " current" : ""}">${p.title}</div>`
+    ).join("") + `<div class="phase-item locked">6. Conteudo PREMIUM (em breve) [lock]</div>`;
+    document.getElementById("phaseFact").textContent = PHASES[phaseIndex].fact;
+    document.getElementById("dialogueLog").innerHTML = dialogueLog.slice(-8).map((d) =>
+      `<div><b style="color:${d.color}">${d.speaker}:</b> ${d.text}</div>`
+    ).join("");
+    if (frameCount % 20 === 0) {
+      drawMassGraph();
+      drawElementGraph();
+    }
+  }
+
   function stepSimulation(dt) {
     const simDt = dt * speedMult;
     simTime += simDt;
@@ -644,6 +1069,17 @@
 
     updateMeteors(simDt);
     updateVehicles(simDt);
+    updateNPCs(simDt);
+
+    phaseTurn += simDt * 12;
+    if (phaseTurn >= PHASE_TURNS) nextPhase();
+
+    histTimer += simDt;
+    if (histTimer >= 1) {
+      histTimer = 0;
+      massHistory.push({ mund: massaMundial() / 1000, esp: massaEspacial() / 1000 });
+      if (massHistory.length > 120) massHistory.shift();
+    }
 
     for (let i = shockwaves.length - 1; i >= 0; i--) {
       const sw = shockwaves[i];
@@ -938,6 +1374,8 @@
       }
     }
 
+    drawNPCs(faces, basis);
+
     for (const m of meteors) {
       addBox(faces, basis, m.pos.x, m.pos.y, m.pos.z, 0.6, 0.6, 0.6, m.color, "#fef08a");
     }
@@ -981,11 +1419,14 @@
     }
 
     drawLabels(basis);
+    drawNpcBubbles(basis);
     updateHud();
+    updateSidePanels();
   }
 
   function updateHud() {
     document.getElementById("eraBadge").textContent = ERAS[computeEraIndex()];
+    document.getElementById("faseBadge").textContent = PHASES[phaseIndex].title;
     document.getElementById("turnoBadge").textContent = `Turno: ${Math.floor(turnCounter)}`;
     document.getElementById("meteorBadge").textContent = `Meteoros: ${meteors.length} | Anulados: ${annihilatedCount}`;
 
@@ -1147,6 +1588,10 @@
 
   document.getElementById("btnMeteor").addEventListener("click", () => {
     spawnMeteor(Math.floor(Math.random() * LANES.length));
+  });
+
+  document.getElementById("btnNextPhase").addEventListener("click", () => {
+    nextPhase();
   });
 
   document.getElementById("btnSkipTurns").addEventListener("click", () => {
