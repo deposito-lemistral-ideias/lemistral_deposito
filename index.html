@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Engine Wireds 3D // efeitos, ativadores e condições</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  #app { max-width: 1400px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 17px; color: #7dd3fc; }
+  h2 { font-size: 13px; color: #7dd3fc; margin-bottom: 8px; }
+  p, .help { font-size: 12px; color: #94a3b8; }
+  .panel { background: rgba(10,16,30,0.92); border: 1px solid rgba(148,163,184,0.25); border-radius: 10px; padding: 10px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  button:hover { background: #334155; }
+  button.active { background: #0284c7; border-color: #38bdf8; }
+  .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 10px; }
+  canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
+  #wiredList, #log { max-height: 230px; overflow: auto; font-size: 11px; }
+  .wired { padding: 5px; border-bottom: 1px solid #1e293b; cursor: pointer; }
+  .wired:hover { background: #162337; }
+  .wired strong { color: #bae6fd; }
+  .event { margin-bottom: 5px; }
+  .ok { color: #4ade80; }
+  .bad { color: #fb923c; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div>
+    <h1>ENGINE WIREDS 3D // algoritmos, lógica e digitação</h1>
+    <p>Cena offline em idle: NPCs montam mobs enquanto efeitos, ativadores e condições são testados.</p>
+  </div>
+  <div class="controls">
+    <button id="btnPlay">Iniciar idle</button>
+    <button id="btnEffects">Testar efeitos</button>
+    <button id="btnTriggers">Testar ativadores</button>
+    <button id="btnConditions">Testar condições</button>
+    <button id="btnReset">Reset</button>
+  </div>
+  <div class="layout">
+    <div class="panel"><canvas id="scene" width="900" height="540"></canvas></div>
+    <div class="panel">
+      <h2>Wireds // clique para executar</h2>
+      <div id="wiredList"></div>
+      <h2 style="margin-top:10px;">Eventos</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+  <div class="panel help" id="status"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("scene");
+  const ctx = canvas.getContext("2d");
+  const NEAR_CLIP = 0.25;
+  let objects = [];
+  let npcs = [];
+  let mobs = [];
+  let wireds = [];
+  let events = [];
+  let running = false;
+  let speed = 1;
+  let simTime = 0;
+  let conditionTimer = 2;
+  let eventId = 1;
+
+  function copyPoint(p) {
+    return { x: p.x, y: p.y, z: p.z };
+  }
+
+  function distance2D(a, b) {
+    return Math.hypot(a.x - b.x, a.z - b.z);
+  }
+
+  function distance3D(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  }
+
+  function makeObject(id, x, y, z, color) {
+    return {
+      id, x, y, z, color,
+      posicaoOriginal: { x, y, z },
+      forma: "cubo",
+      rotacao: { x: 0, y: 0, z: 0 }
+    };
+  }
+
+  function makeNPC(id, x, z, inventory) {
+    return {
+      id, x, y: 0, z,
+      inventory: inventory || [],
+      speed: 1.5 + Math.random() * 0.5,
+      target: null,
+      mobId: null,
+      stage: "livre",
+      wait: Math.random()
+    };
+  }
+
+  function makeMob(id, x, z, targetX, targetZ) {
+    return { id, x, z, targetX, targetZ, placed: false, claimed: false, color: "#facc15" };
+  }
+
+  function makeWireds() {
+    return [
+      { id: "E01", categoria: "efeito", nome: "Mover horizontal", efeito: "moverHorizontal", alvo: "A", params: { dx: 1, dz: 0.5 } },
+      { id: "E02", categoria: "efeito", nome: "Mover vertical", efeito: "moverVertical", alvo: "B", params: { dy: 1 } },
+      { id: "E03", categoria: "efeito", nome: "Mover 3D", efeito: "moverTridimensional", alvo: "C", params: { dx: 0.5, dy: 1, dz: 0.5 } },
+      { id: "E04", categoria: "efeito", nome: "Voltar à origem", efeito: "voltarPosicaoOrigem", alvo: "A", params: {} },
+      { id: "E05", categoria: "efeito", nome: "Girar 3D", efeito: "girar", alvo: "A", params: { x: 0.4, y: 0.7, z: 0.2 } },
+      { id: "E06", categoria: "efeito", nome: "Mudar forma", efeito: "mudarForma", alvo: "B", params: { forma: "losango" } },
+      { id: "E07", categoria: "efeito", nome: "Mudar cor", efeito: "mudarCor", alvo: "C", params: { cor: "#f472b6" } },
+      { id: "T01", categoria: "ativador", nome: "A cada segundo", gatilho: "segundo", efeito: "girar", alvo: "A", params: { x: 0.2, y: 0.4, z: 0.1 }, intervalo: 1, temporizador: 1 },
+      { id: "T02", categoria: "ativador", nome: "Proximidade X", gatilho: "proximidade", efeito: "moverVertical", alvo: "B", distancia: 2, params: { dy: 0.5 }, intervalo: 2, espera: 0 },
+      { id: "T03", categoria: "ativador", nome: "Toque de NPC", gatilho: "toqueNPC", efeito: "moverTridimensional", alvo: "C", distancia: 0.8, params: { dx: 0.4, dy: 0.5, dz: 0.4 }, intervalo: 2, espera: 0 },
+      { id: "T04", categoria: "ativador", nome: "Colisão em cadeia", gatilho: "colisao", efeito: "voltarPosicaoOrigem", alvo: "A", outro: "B", distancia: 1.4, params: {}, intervalo: 2, espera: 0 },
+      { id: "C01", categoria: "condicao", nome: "X NPCs próximos", condicao: "npcsProximos", alvo: "A", quantidade: 2, raio: 3, efeito: "mudarForma", params: { forma: "prisma" } },
+      { id: "C02", categoria: "condicao", nome: "Objeto na célula vizinha", condicao: "objetoVizinho", alvo: "B", outro: "C", efeito: "mudarCor", params: { cor: "#4ade80" } },
+      { id: "C03", categoria: "condicao", nome: "Item no inventário", condicao: "inventario", npc: "N1", item: "chave", alvo: "A", efeito: "mudarCor", params: { cor: "#fde047" } }
+    ];
+  }
+
+  function findObject(id) {
+    return objects.find((o) => o.id === id);
+  }
+
+  function findNPC(id) {
+    return npcs.find((n) => n.id === id);
+  }
+
+  function findWired(id) {
+    return wireds.find((w) => w.id === id);
+  }
+
+  function logEvent(text, type) {
+    events.unshift({ id: eventId++, text, type: type || "info", time: simTime });
+    if (events.length > 50) events.pop();
+    $("log").innerHTML = events.slice(0, 12).map((e) => `<div class="event ${e.type === "erro" ? "bad" : "ok"}">${e.text}</div>`).join("");
+  }
+
+  function renderWiredList() {
+    const labels = { efeito: "Efeitos", ativador: "Ativadores", condicao: "Condições" };
+    $("wiredList").innerHTML = Object.keys(labels).map((category) => `
+      <h2 style="margin-top:8px;">${labels[category]}</h2>
+      ${wireds.filter((w) => w.categoria === category).map((w) => `
+        <div class="wired" data-wired="${w.id}">
+          <strong>${w.id} // ${w.nome}</strong><br>
+          <span class="help">alvo ${w.alvo || w.npc || "-"} | ${w.efeito || w.condicao || w.gatilho}</span>
+        </div>`).join("")}
+    `).join("");
+    document.querySelectorAll("[data-wired]").forEach((element) => {
+      element.addEventListener("click", () => runWired(element.dataset.wired));
+    });
+  }
+
+  function evaluateCondition(wired, verbose) {
+    if (!wired.condicao) return true;
+    let result = false;
+    if (wired.condicao === "npcsProximos") {
+      const target = findObject(wired.alvo);
+      result = npcs.filter((npc) => distance2D(npc, target) <= wired.raio).length >= wired.quantidade;
+    } else if (wired.condicao === "objetoVizinho") {
+      const target = findObject(wired.alvo);
+      const other = findObject(wired.outro);
+      result = distance2D(target, other) <= 2;
+    } else if (wired.condicao === "inventario") {
+      const npc = findNPC(wired.npc);
+      result = Boolean(npc && npc.inventory.includes(wired.item));
+    }
+    if (verbose) logEvent(`${wired.id}: condição ${result ? "satisfeita" : "não satisfeita"}.`, result ? "ok" : "erro");
+    return result;
+  }
+
+  function applyEffect(effect, targetId, params) {
+    const object = findObject(targetId);
+    if (!object) return false;
+    const p = params || {};
+    if (effect === "moverHorizontal") {
+      object.x += p.dx || 0;
+      object.z += p.dz || 0;
+    } else if (effect === "moverVertical") {
+      object.y += p.dy || 0;
+    } else if (effect === "moverTridimensional") {
+      object.x += p.dx || 0;
+      object.y += p.dy || 0;
+      object.z += p.dz || 0;
+    } else if (effect === "voltarPosicaoOrigem") {
+      object.x = object.posicaoOriginal.x;
+      object.y = object.posicaoOriginal.y;
+      object.z = object.posicaoOriginal.z;
+    } else if (effect === "girar") {
+      object.rotacao.x += p.x || 0;
+      object.rotacao.y += p.y || 0;
+      object.rotacao.z += p.z || 0;
+    } else if (effect === "mudarForma") {
+      object.forma = p.forma;
+    } else if (effect === "mudarCor") {
+      object.cor = p.cor;
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  function activateWired(wired) {
+    if (!evaluateCondition(wired, true)) return false;
+    const result = applyEffect(wired.efeito, wired.alvo, wired.params);
+    logEvent(`${wired.id} executou ${wired.efeito} no alvo ${wired.alvo}.`, result ? "ok" : "erro");
+    return result;
+  }
+
+  function runWired(id) {
+    const wired = findWired(id);
+    if (!wired) return false;
+    if (wired.categoria === "efeito") {
+      const result = applyEffect(wired.efeito, wired.alvo, wired.params);
+      logEvent(`${wired.id} executou ${wired.efeito} no alvo ${wired.alvo}.`, result ? "ok" : "erro");
+      return result;
+    }
+    if (wired.categoria === "condicao") {
+      if (!evaluateCondition(wired, true)) return false;
+      const result = applyEffect(wired.efeito, wired.alvo, wired.params);
+      logEvent(`${wired.id} liberou ${wired.efeito} no alvo ${wired.alvo}.`, result ? "ok" : "erro");
+      return result;
+    }
+    return activateWired(wired);
+  }
+
+  function moveToward(entity, target, dt) {
+    const dx = target.x - entity.x;
+    const dz = target.z - entity.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance < 0.2) return true;
+    const step = Math.min(distance, entity.speed * dt);
+    entity.x += dx / distance * step;
+    entity.z += dz / distance * step;
+    return false;
+  }
+
+  function updateNPCs(dt) {
+    for (const npc of npcs) {
+      if (npc.wait > 0) {
+        npc.wait -= dt;
+        continue;
+      }
+      if (!npc.mobId) {
+        const mob = mobs.find((m) => !m.placed && !m.claimed);
+        if (mob) {
+          mob.claimed = true;
+          npc.mobId = mob.id;
+          npc.stage = "coletar";
+        }
+      }
+      const mob = mobs.find((m) => m.id === npc.mobId);
+      if (mob) {
+        if (npc.stage === "coletar") {
+          if (moveToward(npc, mob, dt)) {
+            npc.stage = "entregar";
+            npc.target = { x: mob.targetX, z: mob.targetZ };
+          }
+        } else if (npc.stage === "entregar" && moveToward(npc, npc.target, dt)) {
+          mob.x = mob.targetX;
+          mob.z = mob.targetZ;
+          mob.placed = true;
+          mob.claimed = false;
+          npc.mobId = null;
+          npc.stage = "livre";
+          npc.target = null;
+          npc.wait = 0.5;
+          logEvent(`${npc.id} montou ${mob.id} no cenário.`);
+        }
+      } else {
+        if (!npc.target || moveToward(npc, npc.target, dt)) {
+          npc.target = { x: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 };
+        } else {
+          moveToward(npc, npc.target, dt);
+        }
+      }
+    }
+  }
+
+  function updateTriggers(dt) {
+    const timed = findWired("T01");
+    timed.temporizador -= dt;
+    if (timed.temporizador <= 0) {
+      timed.temporizador = timed.intervalo;
+      activateWired(timed);
+    }
+    for (const id of ["T02", "T03"]) {
+      const wired = findWired(id);
+      wired.espera -= dt;
+      const target = findObject(wired.alvo);
+      const near = npcs.some((npc) => distance2D(npc, target) <= wired.distancia);
+      if (near && wired.espera <= 0) {
+        activateWired(wired);
+        wired.espera = wired.intervalo;
+      }
+    }
+    const chain = findWired("T04");
+    chain.espera -= dt;
+    const a = findObject(chain.alvo);
+    const b = findObject(chain.outro);
+    if (distance3D(a, b) <= chain.distancia && chain.espera <= 0) {
+      activateWired(chain);
+      chain.espera = chain.intervalo;
+    }
+  }
+
+  function updateConditions(dt) {
+    conditionTimer -= dt;
+    if (conditionTimer > 0) return;
+    conditionTimer = 2;
+    for (const wired of wireds.filter((w) => w.categoria === "condicao")) {
+      if (evaluateCondition(wired, false)) {
+        applyEffect(wired.efeito, wired.alvo, wired.params);
+        logEvent(`${wired.id} liberou ${wired.efeito} automaticamente.`, "ok");
+      }
+    }
+  }
+
+  function testEffects() {
+    for (const id of ["E01", "E02", "E03", "E05", "E06", "E07", "E04"]) runWired(id);
+    logEvent("Tema efeitos concluído: movimento, retorno, rotação, forma e cor.", "ok");
+  }
+
+  function testTriggers() {
+    const a = findObject("A");
+    const b = findObject("B");
+    const c = findObject("C");
+    const n1 = findNPC("N1");
+    const n2 = findNPC("N2");
+    b.x = a.x + 0.5;
+    b.z = a.z;
+    n1.x = b.x + 0.4;
+    n1.z = b.z;
+    n2.x = c.x + 0.3;
+    n2.z = c.z;
+    findWired("T01").temporizador = 0;
+    for (const id of ["T02", "T03", "T04"]) findWired(id).espera = 0;
+    updateTriggers(0.01);
+    logEvent("Tema ativadores concluído: tempo, proximidade, toque e cadeia.", "ok");
+  }
+
+  function testConditions() {
+    const a = findObject("A");
+    const b = findObject("B");
+    const c = findObject("C");
+    const n1 = findNPC("N1");
+    const n2 = findNPC("N2");
+    const n3 = findNPC("N3");
+    n1.x = a.x + 0.5;
+    n1.z = a.z;
+    n2.x = a.x - 0.5;
+    n2.z = a.z;
+    n3.x = 6;
+    n3.z = 6;
+    c.x = b.x + 0.5;
+    c.z = b.z;
+    n1.inventory = ["chave"];
+    const results = [runWired("C01"), runWired("C02"), runWired("C03")];
+    logEvent(`Tema condições concluído: ${results.filter(Boolean).length}/3 condições liberadas.`, "ok");
+    return results;
+  }
+
+  function update(dt) {
+    if (!running) return;
+    const sdt = dt * speed;
+    simTime += sdt;
+    updateNPCs(sdt);
+    updateTriggers(sdt);
+    updateConditions(sdt);
+  }
+
+  function makeBasis() {
+    const yaw = 0.7;
+    const pitch = 0.55;
+    const dist = 18;
+    const pos = {
+      x: Math.sin(yaw) * Math.cos(pitch) * dist,
+      y: 3 + Math.sin(pitch) * dist,
+      z: Math.cos(yaw) * Math.cos(pitch) * dist
+    };
+    const target = { x: 0, y: 1, z: 0 };
+    const fx = target.x - pos.x;
+    const fy = target.y - pos.y;
+    const fz = target.z - pos.z;
+    const length = Math.hypot(fx, fy, fz) || 1;
+    const forward = { x: fx / length, y: fy / length, z: fz / length };
+    const rx = -forward.z;
+    const rz = forward.x;
+    const rl = Math.hypot(rx, rz) || 1;
+    const right = { x: rx / rl, y: 0, z: rz / rl };
+    const up = {
+      x: right.y * forward.z - right.z * forward.y,
+      y: right.z * forward.x - right.x * forward.z,
+      z: right.x * forward.y - right.y * forward.x
+    };
+    return { pos, right, up, forward };
+  }
+
+  function toCam(point, basis) {
+    const dx = point.x - basis.pos.x;
+    const dy = point.y - basis.pos.y;
+    const dz = point.z - basis.pos.z;
+    return {
+      x: dx * basis.right.x + dy * basis.right.y + dz * basis.right.z,
+      y: dx * basis.up.x + dy * basis.up.y + dz * basis.up.z,
+      z: dx * basis.forward.x + dy * basis.forward.y + dz * basis.forward.z
+    };
+  }
+
+  function project(W, H, point, basis) {
+    const camera = toCam(point, basis);
+    if (camera.z <= NEAR_CLIP) return null;
+    const fov = Math.min(W, H) * 0.85;
+    return { x: W * 0.5 + camera.x / camera.z * fov, y: H * 0.5 - camera.y / camera.z * fov, z: camera.z };
+  }
+
+  function drawLine(W, H, a, b, basis, color, width) {
+    const pa = toCam(a, basis);
+    const pb = toCam(b, basis);
+    if (pa.z < NEAR_CLIP || pb.z < NEAR_CLIP) return;
+    const fov = Math.min(W, H) * 0.85;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width || 1;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5 + pa.x / pa.z * fov, H * 0.5 - pa.y / pa.z * fov);
+    ctx.lineTo(W * 0.5 + pb.x / pb.z * fov, H * 0.5 - pb.y / pb.z * fov);
+    ctx.stroke();
+  }
+
+  function rotatePoint(point, center, rotation) {
+    let dx = point.x - center.x;
+    let dy = point.y - center.y;
+    let dz = point.z - center.z;
+    const rx = rotation.x || 0;
+    const ry = rotation.y || 0;
+    const rz = rotation.z || 0;
+    let y1 = dy * Math.cos(rx) - dz * Math.sin(rx);
+    let z1 = dy * Math.sin(rx) + dz * Math.cos(rx);
+    dy = y1;
+    dz = z1;
+    let x1 = dx * Math.cos(ry) + dz * Math.sin(ry);
+    z1 = -dx * Math.sin(ry) + dz * Math.cos(ry);
+    dx = x1;
+    dz = z1;
+    x1 = dx * Math.cos(rz) - dy * Math.sin(rz);
+    y1 = dx * Math.sin(rz) + dy * Math.cos(rz);
+    return { x: center.x + x1, y: center.y + y1, z: center.z + dz };
+  }
+
+  function addBox(faces, cx, cy, cz, sx, sy, sz, fill, stroke, rotation) {
+    const hx = sx / 2;
+    const hy = sy / 2;
+    const hz = sz / 2;
+    const center = { x: cx, y: cy, z: cz };
+    let corners = [
+      { x: cx - hx, y: cy - hy, z: cz - hz }, { x: cx + hx, y: cy - hy, z: cz - hz },
+      { x: cx + hx, y: cy - hy, z: cz + hz }, { x: cx - hx, y: cy - hy, z: cz + hz },
+      { x: cx - hx, y: cy + hy, z: cz - hz }, { x: cx + hx, y: cy + hy, z: cz - hz },
+      { x: cx + hx, y: cy + hy, z: cz + hz }, { x: cx - hx, y: cy + hy, z: cz + hz }
+    ];
+    if (rotation) corners = corners.map((point) => rotatePoint(point, center, rotation));
+    const quads = [[4, 5, 6, 7], [0, 3, 7, 4], [1, 2, 6, 5], [3, 2, 6, 7], [0, 1, 5, 4]];
+    for (const quad of quads) faces.push({ points: quad.map((i) => corners[i]), color: fill, stroke });
+  }
+
+  function addOcta(faces, cx, cy, cz, radius, fill, stroke) {
+    const top = { x: cx, y: cy + radius, z: cz };
+    const bottom = { x: cx, y: cy - radius, z: cz };
+    const equation = [
+      { x: cx + radius, y: cy, z: cz }, { x: cx, y: cy, z: cz + radius },
+      { x: cx - radius, y: cy, z: cz }, { x: cx, y: cy, z: cz - radius }
+    ];
+    for (let i = 0; i < 4; i++) {
+      const a = equation[i];
+      const b = equation[(i + 1) % 4];
+      faces.push({ points: [top, a, b], color: fill, stroke });
+      faces.push({ points: [bottom, b, a], color: fill, stroke });
+    }
+  }
+
+  function drawFaces(W, H, faces, basis) {
+    const projected = [];
+    for (const face of faces) {
+      const points = face.points.map((point) => project(W, H, point, basis));
+      if (points.some((point) => !point)) continue;
+      projected.push({ points, color: face.color, stroke: face.stroke, z: points.reduce((sum, point) => sum + point.z, 0) / points.length });
+    }
+    projected.sort((a, b) => b.z - a.z);
+    for (const face of projected) {
+      ctx.beginPath();
+      ctx.moveTo(face.points[0].x, face.points[0].y);
+      for (let i = 1; i < face.points.length; i++) ctx.lineTo(face.points[i].x, face.points[i].y);
+      ctx.closePath();
+      ctx.fillStyle = face.color;
+      ctx.fill();
+      if (face.stroke) {
+        ctx.strokeStyle = face.stroke;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawObject(faces, object) {
+    if (object.forma === "losango") {
+      addOcta(faces, object.x, object.y, object.z, 0.65, object.cor, "#0f172a");
+    } else if (object.forma === "prisma") {
+      addBox(faces, object.x, object.y, object.z, 0.55, 1.25, 0.55, object.cor, "#0f172a", object.rotacao);
+    } else {
+      addBox(faces, object.x, object.y, object.z, 0.9, 0.9, 0.9, object.cor, "#0f172a", object.rotacao);
+    }
+  }
+
+  function drawNPC(faces, npc) {
+    const color = npc.id === "N1" ? "#38bdf8" : npc.id === "N2" ? "#4ade80" : "#fb923c";
+    addBox(faces, npc.x, 0.35, npc.z, 0.18, 0.7, 0.18, "#334155");
+    addBox(faces, npc.x, 0.9, npc.z, 0.45, 0.55, 0.3, color);
+    addBox(faces, npc.x, 1.35, npc.z, 0.28, 0.28, 0.28, "#f1c27d");
+  }
+
+  function renderScene() {
+    const W = canvas.width;
+    const H = canvas.height;
+    const basis = makeBasis();
+    ctx.fillStyle = "#050810";
+    ctx.fillRect(0, 0, W, H);
+    for (let i = -6; i <= 6; i += 2) {
+      drawLine(W, H, { x: i, y: 0, z: -6 }, { x: i, y: 0, z: 6 }, basis, "rgba(148,163,184,0.16)", 1);
+      drawLine(W, H, { x: -6, y: 0, z: i }, { x: 6, y: 0, z: i }, basis, "rgba(148,163,184,0.16)", 1);
+    }
+    const faces = [];
+    for (const object of objects) drawObject(faces, object);
+    for (const mob of mobs) addBox(faces, mob.x, 0.25, mob.z, 0.35, 0.5, 0.35, mob.placed ? "#4ade80" : mob.color, "#0f172a");
+    for (const npc of npcs) drawNPC(faces, npc);
+    drawFaces(W, H, faces, basis);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "left";
+    for (const object of objects) {
+      const point = project(W, H, { x: object.x, y: object.y + 0.9, z: object.z }, basis);
+      if (point) ctx.fillText(`${object.id}: ${object.forma}`, point.x, point.y);
+    }
+    ctx.fillText(`idle=${running ? "ativo" : "pausado"} | mobs montados=${mobs.filter((m) => m.placed).length}/3`, 12, H - 12);
+  }
+
+  function renderStatus() {
+    $("status").textContent = `Objetos: ${objects.length} | NPCs: ${npcs.length} | Wireds: ${wireds.length} | Eventos: ${events.length} | Velocidade: ${speed}x`;
+  }
+
+  function render() {
+    renderScene();
+    renderStatus();
+  }
+
+  function reset() {
+    objects = [
+      makeObject("A", -2, 0.6, 0, "#38bdf8"),
+      makeObject("B", 2, 0.6, 0, "#fb923c"),
+      makeObject("C", 0, 0.6, -2, "#a78bfa")
+    ];
+    npcs = [
+      makeNPC("N1", -3, 2, ["chave"]),
+      makeNPC("N2", 0, 3, []),
+      makeNPC("N3", 3, 2, [])
+    ];
+    mobs = [
+      makeMob("M1", -5, -4, -3, -2),
+      makeMob("M2", 5, -4, 3, -2),
+      makeMob("M3", 0, 5, 0, 3)
+    ];
+    wireds = makeWireds();
+    events = [];
+    eventId = 1;
+    simTime = 0;
+    conditionTimer = 2;
+    running = false;
+    $("btnPlay").textContent = "Iniciar idle";
+    logEvent("Cena 3D criada. NPCs iniciarão a montagem dos mobs no idle.", "ok");
+    renderWiredList();
+    render();
+  }
+
+  let lastFrame = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastFrame) * 0.001);
+    lastFrame = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  $("btnPlay").addEventListener("click", () => {
+    running = !running;
+    $("btnPlay").textContent = running ? "Pausar idle" : "Iniciar idle";
+    $("btnPlay").classList.toggle("active", running);
+  });
+  $("btnEffects").addEventListener("click", testEffects);
+  $("btnTriggers").addEventListener("click", testTriggers);
+  $("btnConditions").addEventListener("click", testConditions);
+  $("btnReset").addEventListener("click", reset);
+
+  reset();
+  requestAnimationFrame(loop);
+
+  globalThis.__engine = {
+    update, render, reset, runWired, applyEffect, evaluateCondition, testEffects, testTriggers, testConditions,
+    getObjects: () => objects, getNpcs: () => npcs, getMobs: () => mobs, getWireds: () => wireds,
+    getEvents: () => events, getState: () => ({ running, speed, simTime }),
+    setRunning: (value) => { running = Boolean(value); },
+    setSpeed: (value) => { speed = Number(value); }
+  };
+})();
+</script>
+</body>
+</html>

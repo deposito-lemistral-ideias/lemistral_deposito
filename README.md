@@ -2,6 +2,27 @@
 
 Deposito só do Le Mistral não utilizar sem manter organizado
 
+## Engine própria de algorithmes e lógica
+
+O projeto principal agora é uma engine simples para treinar algoritmos, lógica de programação e digitação. A fonte de verdade é [ALGORITHM.md](ALGORITHM.md), com início, meio e fim, efeitos, ativadores e condições de wireds em planos 3D.
+
+O teste inicial é [index.html](index.html), um arquivo HTML offline sem dependências. Nele, NPCs em idle montam mobs em uma cena 3D e três botões validam os temas de efeitos, ativadores e condições. Sprites ASCII art e pixel art podem ser introduzidos depois sem alterar o algoritmo.
+
+### Estrutura ativa
+
+- `ALGORITHM.md` — algoritmo-raiz e limite de legibilidade.
+- `index.html` — ambiente 3D de teste.
+- `README.md` — Este documento e o manual de GitHub como apêndice.
+- `LICENSE` — licença do projeto.
+
+### Limite inicial
+
+Um HTML, um algoritmo-raiz, no máximo 14 wireds, três objetos-alvo, três NPCs e três mobs. A legibilidade segue lições incrementais como as de freeCodeCamp e The Odin Project, sem copiar código.
+
+### Abandonware
+
+Os protótipos anteriores de jogos, portais, usinas e edições duplicadas foram removidos da árvore ativa. Eles ficam apenas no histórico Git como abandonware e não são a base do projeto principal.
+
 ## Manual de termos, dicionário e glossário para leigos
 
 Este manual explica, sem exigir conhecimento avançado, como criar um projeto no GitHub, baixar seu conteúdo de forma organizada e usar esse conteúdo em uma máquina virtual. Os comandos usam `SEU_USUARIO` e `SEU_REPOSITORIO` como exemplo. Troque pelos nomes reais antes de executar.
