@@ -20,12 +20,19 @@
 #   DRY_RUN=1 ./install.sh    # so simula e gera logs, sem instalar nada
 #   SKIP_UPDATE=1 ./install.sh# pula "apt-get update"
 #   INSTALL_PETS=1 ./install.sh# tambem instala oneko e xpenguins via apt-get
+#   NARRATIVA=0 ./install.sh  # pula a narrativa padrao de 15 minutos
+#   PULAR_NARRATIVA=1 ./install.sh # mesma coisa
+#   DURACAO_NARRATIVA=30 ./install.sh # narrativa curta para testes
+#   INICIAR_PETS=0 ./install.sh# nao inicia os pets no final
 #   LOG_ROOT=/caminho ./install.sh
 
 set -euo pipefail
 
 DRY_RUN="${DRY_RUN:-0}"
 SKIP_UPDATE="${SKIP_UPDATE:-0}"
+NARRATIVA="${NARRATIVA:-1}"
+DURACAO_NARRATIVA="${DURACAO_NARRATIVA:-900}"
+INICIAR_PETS="${INICIAR_PETS:-1}"
 LOG_ROOT="${LOG_ROOT:-$HOME/install_logs/$(date +%Y%m%d_%H%M%S)}"
 
 C_CYAN='\033[1;36m'
@@ -109,6 +116,80 @@ test_package() {
     esac
 }
 
+NARRATIVA_TEXTO="$(cat <<'EOF'
+=== TRANSMISSÃO DO WORKSPACE 1 ===
+
+Na fase inicial do projeto, os pacotes são preparados um a um. Cada pacote recebe
+seu próprio registro de simulação, instalação e teste. Nada é removido durante o
+backup; apenas é guardado para consulta posterior.
+
+Os pets virtuais são personagens fictícios deste projeto. Quando instalados,
+eles podem ser iniciados no final, em uma sessão gráfica disponível. Este texto
+é parte de uma narrativa opcional e pode ser pulado a qualquer momento.
+
+Nenhum pet virtual foi ferido ou maltratado durante a fase do projeto;
+utilizamos somente cobaias fictícias e virtuais!!!
+
+Durante esta fase não há instalação de novos pacotes. Só são exibidos a narrativa,
+a barra de progresso e o timer regressivo. Ao final, os pets já instalados
+podem ser iniciados, se houver display gráfico e se INICIAR_PETS estiver ativo.
+
+Fim da transmissão do workspace 1.
+EOF
+)"
+
+narrativa() {
+    [[ "$NARRATIVA" == "1" && "${PULAR_NARRATIVA:-0}" != "1" ]] || return 0
+    local dur="$DURACAO_NARRATIVA"
+    [[ "$dur" =~ ^[0-9]+$ ]] || dur=900
+    (( dur > 0 )) || return 0
+
+    say "${C_CYAN}=== NARRATIVA (duração: ${dur}s) ===${C_RESET}"
+    printf '%s\n' "$NARRATIVA_TEXTO" | tee "$LOG_ROOT/narrativa.txt"
+
+    local inicio=$SECONDS decorrido restante
+    while true; do
+        decorrido=$(( SECONDS - inicio ))
+        if (( decorrido >= dur )); then
+            break
+        fi
+        restante=$(( dur - decorrido ))
+        bar "$decorrido" "$dur" "narrativa: faltam ${restante}s"
+        sleep 1
+    done
+    printf '\n'
+    ok "Narrativa concluída"
+}
+
+iniciar_pets() {
+    [[ "${INSTALL_PETS:-0}" == "1" && "$INICIAR_PETS" == "1" ]] || return 0
+    if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+        warn "Pets não iniciados: sessão gráfica não detectada (DISPLAY/WAYLAND_DISPLAY ausente)."
+        return 0
+    fi
+
+    local oneko_bin=""
+    if command -v oneko >/dev/null 2>&1; then
+        oneko_bin=$(command -v oneko)
+    elif [[ -x /usr/games/oneko ]]; then
+        oneko_bin=/usr/games/oneko
+    fi
+
+    if [[ -n "$oneko_bin" ]]; then
+        nohup "$oneko_bin" >/dev/null 2>&1 &
+        ok "oneko iniciado"
+    else
+        warn "oneko não encontrado para iniciar"
+    fi
+
+    if command -v xpenguins >/dev/null 2>&1; then
+        nohup xpenguins >/dev/null 2>&1 &
+        ok "xpenguins iniciado"
+    else
+        warn "xpenguins não encontrado para iniciar"
+    fi
+}
+
 say "${C_CYAN}=== Backup (nada e removido) ===${C_RESET}"
 dpkg --get-selections > "$LOG_ROOT/backup/pacotes_instalados.txt"
 if command -v apt-mark >/dev/null 2>&1; then
@@ -183,6 +264,9 @@ if [[ "$DRY_RUN" != "1" ]]; then
         warn "hello world falhou (ver testes/hello_world.log)"
     fi
 fi
+
+narrativa
+iniciar_pets
 
 say ""
 say "${C_CYAN}=== HOW TO (inicializacao via CLI) ===${C_RESET}"
