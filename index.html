@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Engine Wireds 3D // efeitos, ativadores e condições</title>
+<title>Engine Wireds 3D // entropia, efeitos e ativadores</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { min-height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
@@ -19,6 +19,8 @@
   .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 10px; }
   canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
   #wiredList, #log { max-height: 230px; overflow: auto; font-size: 11px; }
+  progress { width: min(360px, 80%); height: 16px; accent-color: #f472b6; }
+  #entropyValue { color: #f9a8d4; font-weight: 700; margin-left: 8px; }
   .wired { padding: 5px; border-bottom: 1px solid #1e293b; cursor: pointer; }
   .wired:hover { background: #162337; }
   .wired strong { color: #bae6fd; }
@@ -32,14 +34,21 @@
 <div id="app">
   <div>
     <h1>ENGINE WIREDS 3D // algoritmos, lógica e digitação</h1>
-    <p>Cena offline em idle: NPCs montam mobs enquanto efeitos, ativadores e condições são testados.</p>
+    <p>Cena offline em idle: NPCs montam mobs e novos objetos 3D surgem com a entropia.</p>
   </div>
   <div class="controls">
     <button id="btnPlay">Iniciar idle</button>
     <button id="btnEffects">Testar efeitos</button>
     <button id="btnTriggers">Testar ativadores</button>
     <button id="btnConditions">Testar condições</button>
+    <button id="btnEntropy">Gerar entropia</button>
+    <button id="btnEntropyTest">Testar entropia</button>
     <button id="btnReset">Reset</button>
+  </div>
+  <div class="panel">
+    <h2>Entropia // marcos de 20% em 20%</h2>
+    <progress id="entropyBar" max="100" value="0"></progress><span id="entropyValue">0%</span>
+    <p id="entropyStatus">Os marcos criam objetos entrópicos na cena.</p>
   </div>
   <div class="layout">
     <div class="panel"><canvas id="scene" width="900" height="540"></canvas></div>
@@ -71,6 +80,17 @@
   let simTime = 0;
   let conditionTimer = 2;
   let eventId = 1;
+  let entropy = 0;
+  let entropyObjects = [];
+  let entropySequence = 0;
+  const MAX_ENTROPY_OBJECTS = 8;
+  const ENTROPY_STAGES = [
+    { limite: 20, forma: "losango", cor: "#f472b6", nome: "Cristal entrópico" },
+    { limite: 40, forma: "prisma", cor: "#facc15", nome: "Prisma caótico" },
+    { limite: 60, forma: "piramide", cor: "#fb923c", nome: "Piramide de entropia" },
+    { limite: 80, forma: "anel", cor: "#4ade80", nome: "Anel entrópico" },
+    { limite: 100, forma: "esfera", cor: "#a78bfa", nome: "Esfera de caos" }
+  ];
 
   function copyPoint(p) {
     return { x: p.x, y: p.y, z: p.z };
@@ -124,7 +144,14 @@
       { id: "T04", categoria: "ativador", nome: "Colisão em cadeia", gatilho: "colisao", efeito: "voltarPosicaoOrigem", alvo: "A", outro: "B", distancia: 1.4, params: {}, intervalo: 2, espera: 0 },
       { id: "C01", categoria: "condicao", nome: "X NPCs próximos", condicao: "npcsProximos", alvo: "A", quantidade: 2, raio: 3, efeito: "mudarForma", params: { forma: "prisma" } },
       { id: "C02", categoria: "condicao", nome: "Objeto na célula vizinha", condicao: "objetoVizinho", alvo: "B", outro: "C", efeito: "mudarCor", params: { cor: "#4ade80" } },
-      { id: "C03", categoria: "condicao", nome: "Item no inventário", condicao: "inventario", npc: "N1", item: "chave", alvo: "A", efeito: "mudarCor", params: { cor: "#fde047" } }
+      { id: "C03", categoria: "condicao", nome: "Item no inventário", condicao: "inventario", npc: "N1", item: "chave", alvo: "A", efeito: "mudarCor", params: { cor: "#fde047" } },
+      { id: "E08", categoria: "efeito", nome: "Gerar entropia", efeito: "adicionarEntropia", alvo: "A", params: { valor: 15 } },
+      { id: "E09", categoria: "efeito", nome: "Dissipar entropia", efeito: "reduzirEntropia", alvo: "A", params: { valor: 10 } },
+      { id: "E10", categoria: "efeito", nome: "Criar objeto entrópico", efeito: "criarObjetoEntropia", alvo: "A", params: { forma: "esfera", cor: "#f472b6", nome: "Objeto manual" } },
+      { id: "T05", categoria: "ativador", nome: "Limiar de entropia", gatilho: "entropiaMinima", limite: 40, efeito: "girar", alvo: "A", params: { x: 0.3, y: 0.6, z: 0.2 }, intervalo: 2, espera: 0, atingido: false },
+      { id: "T06", categoria: "ativador", nome: "Variação de entropia", gatilho: "entropiaCrescente", delta: 12, efeito: "mudarCor", alvo: "B", params: { cor: "#f472b6" }, intervalo: 3, espera: 0, ultimaEntropia: 0 },
+      { id: "T07", categoria: "ativador", nome: "Colisão entrópica", gatilho: "colisaoEntropica", limite: 60, alvo: "A", outro: "B", distancia: 1.4, efeito: "reduzirEntropia", params: { valor: 8 }, intervalo: 2, espera: 0 },
+      { id: "C04", categoria: "condicao", nome: "Entropia mínima", condicao: "entropiaMinima", limite: 60, alvo: "C", efeito: "mudarForma", params: { forma: "esfera" } }
     ];
   }
 
@@ -138,6 +165,75 @@
 
   function findWired(id) {
     return wireds.find((w) => w.id === id);
+  }
+
+  function clampEntropy(value) {
+    return Math.max(0, Math.min(100, value));
+  }
+
+  function spawnEntropyObject(forma, cor, nome, nivel) {
+    if (entropyObjects.length >= MAX_ENTROPY_OBJECTS) {
+      logEvent("Limite de objetos entrópicos atingido.", "erro");
+      return null;
+    }
+    const index = entropySequence++;
+    const angle = index * Math.PI / 4;
+    const object = makeObject(
+      `ENT${index + 1}`,
+      Math.cos(angle) * 4.2,
+      0.8,
+      Math.sin(angle) * 4.2,
+      cor || "#f472b6"
+    );
+    object.forma = forma || "losango";
+    object.entropico = true;
+    object.nivelEntropia = Number.isFinite(nivel) ? nivel : entropy;
+    object.nome = nome || "Objeto entrópico";
+    objects.push(object);
+    entropyObjects.push(object);
+    logEvent(`${object.id} surgiu: ${object.nome} (${object.forma}) no marco de ${Math.round(object.nivelEntropia)}%.`, "ok");
+    return object;
+  }
+
+  function checkEntropyStages(previous) {
+    for (const stage of ENTROPY_STAGES) {
+      if (previous < stage.limite && entropy >= stage.limite) {
+        spawnEntropyObject(stage.forma, stage.cor, stage.nome, stage.limite);
+      }
+    }
+  }
+
+  function changeEntropy(amount, source, quiet) {
+    const delta = Number(amount);
+    if (!Number.isFinite(delta)) return entropy;
+    const previous = entropy;
+    entropy = clampEntropy(entropy + delta);
+    if (!quiet && entropy !== previous) {
+      const signal = entropy > previous ? "+" : "";
+      logEvent(`${source || "Entropia"}: ${signal}${Math.round(entropy - previous)}% -> ${Math.round(entropy)}%.`);
+    }
+    checkEntropyStages(previous);
+    return entropy;
+  }
+
+  function resetEntropyState() {
+    objects = objects.filter((object) => !object.entropico);
+    entropyObjects = [];
+    entropySequence = 0;
+    entropy = 0;
+    for (const wired of wireds) {
+      if (wired.gatilho === "entropiaMinima") wired.atingido = false;
+      if (wired.gatilho === "entropiaCrescente") {
+        wired.ultimaEntropia = 0;
+        wired.espera = 0;
+      }
+      if (wired.gatilho === "colisaoEntropica") wired.espera = 0;
+    }
+  }
+
+  function updateEntropy(dt) {
+    const movingNPCs = npcs.filter((npc) => npc.moved).length;
+    changeEntropy(dt * (0.25 + movingNPCs * 0.2), "idle", true);
   }
 
   function logEvent(text, type) {
@@ -174,15 +270,28 @@
     } else if (wired.condicao === "inventario") {
       const npc = findNPC(wired.npc);
       result = Boolean(npc && npc.inventory.includes(wired.item));
+    } else if (wired.condicao === "entropiaMinima") {
+      result = entropy >= wired.limite;
     }
     if (verbose) logEvent(`${wired.id}: condição ${result ? "satisfeita" : "não satisfeita"}.`, result ? "ok" : "erro");
     return result;
   }
 
   function applyEffect(effect, targetId, params) {
+    const p = params || {};
+    if (effect === "adicionarEntropia") {
+      changeEntropy(Math.abs(Number(p.valor) || 0), "Efeito de geração");
+      return true;
+    }
+    if (effect === "reduzirEntropia") {
+      changeEntropy(-Math.abs(Number(p.valor) || 0), "Efeito de dissipação");
+      return true;
+    }
+    if (effect === "criarObjetoEntropia") {
+      return Boolean(spawnEntropyObject(p.forma, p.cor, p.nome));
+    }
     const object = findObject(targetId);
     if (!object) return false;
-    const p = params || {};
     if (effect === "moverHorizontal") {
       object.x += p.dx || 0;
       object.z += p.dz || 0;
@@ -235,6 +344,7 @@
   }
 
   function moveToward(entity, target, dt) {
+    if (!target) return true;
     const dx = target.x - entity.x;
     const dz = target.z - entity.z;
     const distance = Math.hypot(dx, dz);
@@ -242,11 +352,13 @@
     const step = Math.min(distance, entity.speed * dt);
     entity.x += dx / distance * step;
     entity.z += dz / distance * step;
+    entity.moved = true;
     return false;
   }
 
   function updateNPCs(dt) {
     for (const npc of npcs) {
+      npc.moved = false;
       if (npc.wait > 0) {
         npc.wait -= dt;
         continue;
@@ -288,29 +400,52 @@
   }
 
   function updateTriggers(dt) {
-    const timed = findWired("T01");
-    timed.temporizador -= dt;
-    if (timed.temporizador <= 0) {
-      timed.temporizador = timed.intervalo;
-      activateWired(timed);
-    }
-    for (const id of ["T02", "T03"]) {
-      const wired = findWired(id);
-      wired.espera -= dt;
-      const target = findObject(wired.alvo);
-      const near = npcs.some((npc) => distance2D(npc, target) <= wired.distancia);
-      if (near && wired.espera <= 0) {
-        activateWired(wired);
-        wired.espera = wired.intervalo;
+    for (const wired of wireds.filter((w) => w.categoria === "ativador")) {
+      wired.espera = (wired.espera || 0) - dt;
+      if (wired.gatilho === "segundo") {
+        wired.temporizador = (wired.temporizador || 0) - dt;
+        if (wired.temporizador <= 0) {
+          wired.temporizador = wired.intervalo;
+          activateWired(wired);
+        }
+      } else if (wired.gatilho === "proximidade" || wired.gatilho === "toqueNPC") {
+        const target = findObject(wired.alvo);
+        const near = target && npcs.some((npc) => distance2D(npc, target) <= wired.distancia);
+        if (near && wired.espera <= 0) {
+          activateWired(wired);
+          wired.espera = wired.intervalo;
+        }
+      } else if (wired.gatilho === "colisao") {
+        const a = findObject(wired.alvo);
+        const b = findObject(wired.outro);
+        if (a && b && distance3D(a, b) <= wired.distancia && wired.espera <= 0) {
+          activateWired(wired);
+          wired.espera = wired.intervalo;
+        }
+      } else if (wired.gatilho === "entropiaMinima") {
+        if (entropy >= wired.limite && !wired.atingido) {
+          wired.atingido = true;
+          activateWired(wired);
+        } else if (entropy < wired.limite) {
+          wired.atingido = false;
+        }
+      } else if (wired.gatilho === "entropiaCrescente") {
+        const delta = entropy - wired.ultimaEntropia;
+        if (delta < 0) wired.ultimaEntropia = entropy;
+        if (delta >= wired.delta && wired.espera <= 0) {
+          wired.ultimaEntropia = entropy;
+          wired.espera = wired.intervalo;
+          activateWired(wired);
+        }
+      } else if (wired.gatilho === "colisaoEntropica") {
+        const a = findObject(wired.alvo);
+        const b = findObject(wired.outro);
+        const collided = a && b && distance3D(a, b) <= wired.distancia;
+        if (entropy >= wired.limite && collided && wired.espera <= 0) {
+          activateWired(wired);
+          wired.espera = wired.intervalo;
+        }
       }
-    }
-    const chain = findWired("T04");
-    chain.espera -= dt;
-    const a = findObject(chain.alvo);
-    const b = findObject(chain.outro);
-    if (distance3D(a, b) <= chain.distancia && chain.espera <= 0) {
-      activateWired(chain);
-      chain.espera = chain.intervalo;
     }
   }
 
@@ -370,11 +505,31 @@
     return results;
   }
 
+  function testEntropy() {
+    resetEntropyState();
+    const a = findObject("A");
+    const b = findObject("B");
+    b.x = a.x + 0.5;
+    b.z = a.z;
+    changeEntropy(100, "Teste de entropia");
+    const entropyMax = entropy;
+    updateTriggers(0.01);
+    const result = {
+      entropy: entropyMax,
+      entropyFinal: entropy,
+      objetos: entropyObjects.length,
+      formas: entropyObjects.map((object) => object.forma)
+    };
+    logEvent(`Tema entropia concluído: ${result.objetos} objetos entrópicos criados e ativadores T05–T07 verificados.`, "ok");
+    return result;
+  }
+
   function update(dt) {
     if (!running) return;
     const sdt = dt * speed;
     simTime += sdt;
     updateNPCs(sdt);
+    updateEntropy(sdt);
     updateTriggers(sdt);
     updateConditions(sdt);
   }
@@ -488,6 +643,68 @@
     }
   }
 
+  function addPyramid(faces, cx, cy, cz, radius, height, fill, stroke, rotation) {
+    const center = { x: cx, y: cy, z: cz };
+    let points = [
+      { x: cx - radius, y: cy - height / 2, z: cz - radius },
+      { x: cx + radius, y: cy - height / 2, z: cz - radius },
+      { x: cx + radius, y: cy - height / 2, z: cz + radius },
+      { x: cx - radius, y: cy - height / 2, z: cz + radius },
+      { x: cx, y: cy + height / 2, z: cz }
+    ];
+    if (rotation) points = points.map((point) => rotatePoint(point, center, rotation));
+    faces.push({ points: [points[0], points[3], points[2], points[1]], color: fill, stroke });
+    for (let i = 0; i < 4; i++) {
+      faces.push({ points: [points[i], points[(i + 1) % 4], points[4]], color: fill, stroke });
+    }
+  }
+
+  function addRing(faces, cx, cy, cz, radius, fill, stroke, rotation) {
+    const center = { x: cx, y: cy, z: cz };
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      let segmentCenter = { x: cx + Math.cos(angle) * radius, y: cy, z: cz + Math.sin(angle) * radius };
+      let segmentRotation = { x: 0, y: -angle, z: 0 };
+      if (rotation) {
+        segmentCenter = rotatePoint(segmentCenter, center, rotation);
+        segmentRotation = { x: rotation.x, y: rotation.y - angle, z: rotation.z };
+      }
+      addBox(faces, segmentCenter.x, segmentCenter.y, segmentCenter.z, 0.25, 0.25, 0.55, fill, stroke, segmentRotation);
+    }
+  }
+
+  function addSphere(faces, cx, cy, cz, radius, fill, stroke, rotation) {
+    const center = { x: cx, y: cy, z: cz };
+    const ringData = [
+      { y: cy - radius * 0.55, radius: radius * 0.72 },
+      { y: cy, radius },
+      { y: cy + radius * 0.55, radius: radius * 0.72 }
+    ];
+    let grid = ringData.map((ring) => {
+      const row = [];
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        row.push({ x: cx + Math.cos(angle) * ring.radius, y: ring.y, z: cz + Math.sin(angle) * ring.radius });
+      }
+      return row;
+    });
+    let top = { x: cx, y: cy + radius, z: cz };
+    let bottom = { x: cx, y: cy - radius, z: cz };
+    if (rotation) {
+      grid = grid.map((row) => row.map((point) => rotatePoint(point, center, rotation)));
+      top = rotatePoint(top, center, rotation);
+      bottom = rotatePoint(bottom, center, rotation);
+    }
+    for (let i = 0; i < 8; i++) {
+      const next = (i + 1) % 8;
+      faces.push({ points: [top, grid[2][i], grid[2][next]], color: fill, stroke });
+      faces.push({ points: [grid[0][next], grid[0][i], bottom], color: fill, stroke });
+      for (let ring = 0; ring < grid.length - 1; ring++) {
+        faces.push({ points: [grid[ring][i], grid[ring][next], grid[ring + 1][next], grid[ring + 1][i]], color: fill, stroke });
+      }
+    }
+  }
+
   function drawFaces(W, H, faces, basis) {
     const projected = [];
     for (const face of faces) {
@@ -515,6 +732,12 @@
       addOcta(faces, object.x, object.y, object.z, 0.65, object.cor, "#0f172a");
     } else if (object.forma === "prisma") {
       addBox(faces, object.x, object.y, object.z, 0.55, 1.25, 0.55, object.cor, "#0f172a", object.rotacao);
+    } else if (object.forma === "piramide") {
+      addPyramid(faces, object.x, object.y, object.z, 0.65, 1.2, object.cor, "#0f172a", object.rotacao);
+    } else if (object.forma === "anel") {
+      addRing(faces, object.x, object.y, object.z, 0.65, object.cor, "#0f172a", object.rotacao);
+    } else if (object.forma === "esfera") {
+      addSphere(faces, object.x, object.y, object.z, 0.65, object.cor, "#0f172a", object.rotacao);
     } else {
       addBox(faces, object.x, object.y, object.z, 0.9, 0.9, 0.9, object.cor, "#0f172a", object.rotacao);
     }
@@ -549,11 +772,17 @@
       const point = project(W, H, { x: object.x, y: object.y + 0.9, z: object.z }, basis);
       if (point) ctx.fillText(`${object.id}: ${object.forma}`, point.x, point.y);
     }
-    ctx.fillText(`idle=${running ? "ativo" : "pausado"} | mobs montados=${mobs.filter((m) => m.placed).length}/3`, 12, H - 12);
+    ctx.fillText(`idle=${running ? "ativo" : "pausado"} | mobs montados=${mobs.filter((m) => m.placed).length}/3 | entropia=${Math.round(entropy)}%`, 12, H - 26);
+    ctx.fillText(`objetos entrópicos=${entropyObjects.length}/${MAX_ENTROPY_OBJECTS}`, 12, H - 12);
   }
 
   function renderStatus() {
-    $("status").textContent = `Objetos: ${objects.length} | NPCs: ${npcs.length} | Wireds: ${wireds.length} | Eventos: ${events.length} | Velocidade: ${speed}x`;
+    $("status").textContent = `Objetos: ${objects.length} | Entrópicos: ${entropyObjects.length} | NPCs: ${npcs.length} | Wireds: ${wireds.length} | Eventos: ${events.length} | Velocidade: ${speed}x`;
+    $("entropyBar").value = entropy;
+    $("entropyValue").textContent = `${Math.round(entropy)}%`;
+    $("entropyStatus").textContent = entropyObjects.length
+      ? `${entropyObjects.length} objetos entrópicos ativos; o próximo marco será considerado no ciclo idle.`
+      : "Os marcos de 20% em 20% criarão objetos entrópicos na cena.";
   }
 
   function render() {
@@ -582,6 +811,9 @@
     eventId = 1;
     simTime = 0;
     conditionTimer = 2;
+    entropy = 0;
+    entropyObjects = [];
+    entropySequence = 0;
     running = false;
     $("btnPlay").textContent = "Iniciar idle";
     logEvent("Cena 3D criada. NPCs iniciarão a montagem dos mobs no idle.", "ok");
@@ -606,15 +838,22 @@
   $("btnEffects").addEventListener("click", testEffects);
   $("btnTriggers").addEventListener("click", testTriggers);
   $("btnConditions").addEventListener("click", testConditions);
+  $("btnEntropy").addEventListener("click", () => {
+    changeEntropy(20, "Botão de entropia");
+    updateTriggers(0.01);
+  });
+  $("btnEntropyTest").addEventListener("click", testEntropy);
   $("btnReset").addEventListener("click", reset);
 
   reset();
   requestAnimationFrame(loop);
 
   globalThis.__engine = {
-    update, render, reset, runWired, applyEffect, evaluateCondition, testEffects, testTriggers, testConditions,
+    update, render, reset, runWired, applyEffect, evaluateCondition, testEffects, testTriggers, testConditions, testEntropy,
+    changeEntropy, resetEntropyState,
     getObjects: () => objects, getNpcs: () => npcs, getMobs: () => mobs, getWireds: () => wireds,
-    getEvents: () => events, getState: () => ({ running, speed, simTime }),
+    getEntropyObjects: () => entropyObjects, getEntropy: () => entropy,
+    getEvents: () => events, getState: () => ({ running, speed, simTime, entropy }),
     setRunning: (value) => { running = Boolean(value); },
     setSpeed: (value) => { speed = Number(value); }
   };

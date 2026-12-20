@@ -6,18 +6,28 @@ Deposito só do Le Mistral não utilizar sem manter organizado
 
 O projeto principal agora é uma engine simples para treinar algoritmos, lógica de programação e digitação. A fonte de verdade é [ALGORITHM.md](ALGORITHM.md), com início, meio e fim, efeitos, ativadores e condições de wireds em planos 3D.
 
-O teste inicial é [index.html](index.html), um arquivo HTML offline sem dependências. Nele, NPCs em idle montam mobs em uma cena 3D e três botões validam os temas de efeitos, ativadores e condições. Sprites ASCII art e pixel art podem ser introduzidos depois sem alterar o algoritmo.
+O teste inicial é [index.html](index.html), um arquivo HTML offline sem dependências. Nele, NPCs em idle montam mobs, geram entropia e ativam novos objetos 3D. Botões validam os temas de efeitos, ativadores, condições e entropia. Sprites ASCII art e pixel art podem ser introduzidos depois sem alterar o algoritmo.
 
 ### Estrutura ativa
 
 - `ALGORITHM.md` — algoritmo-raiz e limite de legibilidade.
 - `index.html` — ambiente 3D de teste.
 - `README.md` — Este documento e o manual de GitHub como apêndice.
+- `.gitignore` — artefatos locais básicos.
 - `LICENSE` — licença do projeto.
 
 ### Limite inicial
 
-Um HTML, um algoritmo-raiz, no máximo 14 wireds, três objetos-alvo, três NPCs e três mobs. A legibilidade segue lições incrementais como as de freeCodeCamp e The Odin Project, sem copiar código.
+Um HTML, um algoritmo-raiz, no máximo 21 wireds, três objetos-base, três NPCs, três mobs e até oito objetos entrópicos simultâneos. A legibilidade segue lições incrementais como as de freeCodeCamp e The Odin Project, sem copiar código.
+
+### Ciclo de entropia
+
+- O medidor varia de 0% a 100% e cresce no idle com o movimento dos NPCs.
+- Os marcos de 20%, 40%, 60%, 80% e 100% criam, respectivamente, losango, prisma, pirâmide, anel e esfera.
+- **Gerar entropia** adiciona 20%; **Testar entropia** percorre todos os marcos.
+- E08 gera entropia, E09 a dissipa e E10 cria um objeto entrópico manual.
+- T05 reage ao limiar, T06 ao crescimento e T07 a uma colisão com entropia suficiente; C04 testa uma condição de entropia mínima.
+- O limite de oito objetos evita crescimento ilimitado. O reset limpa os objetos entrópicos e reinicia o medidor.
 
 ### Abandonware
 
