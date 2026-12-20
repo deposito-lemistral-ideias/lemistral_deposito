@@ -15,7 +15,7 @@ Como referência de aprendizagem incremental, use o formato de lições curtas d
 - No máximo 21 wireds de demonstração: 10 efeitos, 7 ativadores e 4 condições.
 - Três objetos-base, três NPCs e três mobs de construção.
 - Até oito objetos entrópicos simultâneos no laboratório, criados pelos marcos de entropia ou pelo efeito manual.
-- No campo: dois gols opostos, dois defensores, um árbitro, um disco e dois muros de 12 blocos cada, começando com quatro blocos por muro.
+- No campo: dois gols opostos, dois defensores, um árbitro, um disco, 18 wireds próprios e dois muros de 12 blocos cada, começando com quatro blocos por muro.
 - Uma cena 3D, quatro temas de teste no laboratório e o modo campo automático.
 - Nenhum arquivo obsoleto na árvore ativa; versões anteriores ficam no histórico Git como abandonware.
 
@@ -175,7 +175,8 @@ criar F1 defendendo o gol azul e F2 defendendo o gol laranja
 criar ARB no ponto de referência central
 criar disco no centro com suporte inicial de impacto 10
 criar dois muros laterais com 12 blocos cada e quatro blocos iniciais
-iniciar o modo idle automático
+criar 18 wireds próprios para movimento, retorno, árbitro, colisão, gol, placar, muro e física
+iniciar o modo idle automático somente com esses wireds
 ```
 
 Os círculos no chão marcam os pontos de referência. F1 e F2 alternam entre atacar e cobrir o próprio gol; ARB permanece central até ser acionado.
@@ -184,40 +185,37 @@ Os círculos no chão marcam os pontos de referência. F1 e F2 alternam entre at
 
 ```text
 enquanto o campo estiver ativo:
-    definir o lado de ataque pela direção do disco
-    mover o defensor de ataque atrás do disco
-    manter o outro defensor próximo do próprio gol
-    detectar colisão NPC-disco e calcular a direção pela normal da colisão
-    mover o disco com atrito e registrar seu trajeto
-    desenhar o trajeto no chão como linha tracejada
-    verificar se o disco cruzou uma linha de gol
-    se o disco ficar parado por 10 segundos fora do centro:
-        ARB vai até o disco, carrega e leva ao centro
-    mover e resolver as energias dirigidas aos blocos
-    atualizar placar, fichas e log
+    executar os wireds de eventos pendentes
+    avaliar as condições dos wireds idle
+    executar os efeitos de ataque, defesa e retorno dos NPCs
+    executar os efeitos de busca, carga, entrega e retorno do ARB
+    executar FW-DISCO-FISICA para mover o disco e registrar seu trajeto
+    executar FW-ENERGIA-FISICA para mover as energias
+    detectar colisão ou gol como evento para os wireds correspondentes
+    executar FW-COL ou a sequência FW-GOL e atualizar placar, fichas e log
 ```
 
-A colisão combina a normal do contato com a direção de ataque do NPC. A defesa pode dominar o disco e redirecioná-lo ao centro; sem defesa suficiente, o disco apenas rebate. O rastro é limitado a 80 pontos e as energias ativas a 24 para preservar os recursos.
+Não há IA fixa no idle do campo: os movimentos são efeitos `moverAtaque`, `moverDefesa` e `voltarOrigem` executados por wireds, e as condições decidem quando cada um roda. A colisão combina a normal do contato com a direção de ataque do NPC pelo efeito `rebaterDisco`. A defesa pode dominar o disco e redirecioná-lo ao centro; sem defesa suficiente, o disco apenas rebate. O rastro é limitado a 80 pontos e as energias ativas a 24 para preservar os recursos.
 
 ### GOLS, ATRIBUTOS E DISCO
 
 ```text
-QUANDO ocorre gol:
-    identificar o time que marcou
-    creditar o último NPC que tocou no disco, se pertence ao time que marcou
-    somar 1 no placar e 1 nos gols do NPC
-    distribuir 1 ponto no atributo com menor pontuação: velocidade, força ou defesa
-    aumentar suporte e força do disco
-    adicionar o próximo bloco ao muro do time que marcou
-    reiniciar o disco no centro
+QUANDO a detecção registra um gol:
+    FW-GOL-PLACAR executa marcarGol: placar, NPC, atributo, suporte e força do disco
+    FW-GOL-MURO executa construirMuro no time que marcou
+    FW-GOL-DISCO executa reiniciarDisco no centro
+    FW-GOL-ARB executa reiniciarArbitro
+    FW-GOL-FIM executa finalizarGol e libera o evento
 ```
 
 Cada ponto de velocidade aumenta o deslocamento em `0,25`; cada ponto de força aumenta o impacto em `1,1`; cada ponto de defesa melhora a cobertura do gol e a chance de controle do disco. A ficha do NPC e a ficha do disco ficam visíveis no painel lateral.
 
+Os grupos de programas são: `FW-F1/F2-ATK`, `FW-F1/F2-DEF`, `FW-F1/F2-RET`, `FW-ARB-BUSCAR`, `FW-ARB-CARREGAR`, `FW-ARB-ENTREGAR`, `FW-ARB-RET`, `FW-COL`, `FW-GOL-*`, `FW-DISCO-FISICA` e `FW-ENERGIA-FISICA`. A lista completa fica visível no painel **Programação wireds do campo**.
+
 ### MUROS, ENERGIA E CORES
 
 ```text
-QUANDO NPC colide com disco:
+FW-COL executa rebaterDisco quando há colisão:
     calcular impacto = força do NPC + movimento
     se impacto <= suporte do disco:
         enviar uma pequena energia do NPC para um bloco construído
@@ -225,7 +223,7 @@ QUANDO NPC colide com disco:
         acumular a sobrecarga no disco
         redirecionar o excedente para um bloco construído
 
-QUANDO energia chega a um bloco:
+FW-ENERGIA-FISICA move as energias; quando uma chega a um bloco:
     absorção = mínimo(absorção do bloco, energia recebida)
     dano = energia recebida - absorção
     reduzir HP do bloco e registrar dano, absorção e cor
@@ -283,7 +281,7 @@ Testar condições de NPCs próximos, objeto em célula vizinha, item no invent�
 
 Atravessar os marcos de 20%, 40%, 60%, 80% e 100%, conferir as cinco formas 3D, testar os ativadores T05–T07 e verificar o limite de oito objetos. O botão **Testar entropia** executa esse ciclo sem dependências externas.
 
-O modo campo também é testado por simulações automáticas de gols, atributos, rastro, retorno do árbitro, impacto nos blocos e construção completa dos muros.
+O modo campo também é testado por simulações automáticas de gols, atributos, rastro, retorno do árbitro, impacto nos blocos e construção completa dos muros. Outro teste remove os wireds idle e confirma que NPCs e disco param de se mover; com os wireds, as execuções são registradas.
 
 ## FIM
 

@@ -18,7 +18,7 @@ O teste é [index.html](index.html), um arquivo HTML offline sem dependências. 
 
 ### Limite inicial
 
-Um HTML, um algoritmo-raiz, no máximo 21 wireds no laboratório, três objetos-base, três NPCs, três mobs e até oito objetos entrópicos simultâneos. O campo usa dois gols, dois defensores, um árbitro, um disco e dois muros de 12 blocos. A legibilidade segue lições incrementais como as de freeCodeCamp e The Odin Project, sem copiar código.
+Um HTML, um algoritmo-raiz, no máximo 21 wireds no laboratório, três objetos-base, três NPCs, três mobs e até oito objetos entrópicos simultâneos. O campo usa dois gols, dois defensores, um árbitro, um disco, 18 wireds próprios e dois muros de 12 blocos. A legibilidade segue lições incrementais como as de freeCodeCamp e The Odin Project, sem copiar código.
 
 ### Ciclo de entropia
 
@@ -32,6 +32,8 @@ Um HTML, um algoritmo-raiz, no máximo 21 wireds no laboratório, três objetos-
 ### Campo de disco
 
 - O campo abre em idle automático com dois gols opostos, pontos de referência, **F1**, **F2** e **ARB**.
+- O idle não usa IA fixa: 18 wireds próprios para ataque, defesa, retorno, árbitro, colisão, gol, placar, muro, disco e energias. A lista fica no painel **Programação wireds do campo**.
+- Sem os wireds idle, NPCs e disco não se movem; a física do disco e das energias também é executada por `FW-DISCO-FISICA` e `FW-ENERGIA-FISICA`.
 - O disco segue a direção da colisão e deixa um rastro tracejado no chão. Se ficar parado por dez segundos fora do centro, ARB vai até ele e o leva ao centro.
 - Cada gol soma no placar, adiciona um ponto de **velocidade**, **força** ou **defesa** na ficha do NPC e constrói um bloco no muro do time que marcou.
 - O disco tem suporte, impacto, sobrecarga, força e controle próprios. O excedente de impacto e as descargas dos NPCs atingem blocos com energia.

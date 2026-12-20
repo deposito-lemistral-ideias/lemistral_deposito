@@ -19,7 +19,7 @@
   .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 10px; }
   canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
   #wiredList, #log { max-height: 230px; overflow: auto; font-size: 11px; }
-  #fieldSheets, #fieldWalls { max-height: 180px; overflow: auto; font-size: 11px; }
+  #fieldSheets, #fieldWalls, #fieldWireds { max-height: 180px; overflow: auto; font-size: 11px; }
   progress { width: min(360px, 80%); height: 16px; accent-color: #f472b6; }
   #entropyValue { color: #f9a8d4; font-weight: 700; margin-left: 8px; }
   .wired { padding: 5px; border-bottom: 1px solid #1e293b; cursor: pointer; }
@@ -66,6 +66,8 @@
         <div id="fieldSheets"></div>
         <h2 style="margin-top:10px;">Muros e blocos</h2>
         <div id="fieldWalls"></div>
+        <h2 style="margin-top:10px;">Programação wireds do campo</h2>
+        <div id="fieldWireds"></div>
         <p class="help">Cores: rosa = impacto; azul = absorção; verde, amarelo e laranja = dano crescente; cinza = destruído.</p>
       </div>
       <h2 style="margin-top:10px;">Eventos</h2>
@@ -671,6 +673,37 @@
     render();
   }
 
+  function makeFieldWired(id, nome, gatilho, condicao, alvo, efeito, params) {
+    return {
+      id, nome, categoria: "ativador", gatilho,
+      condicao: condicao || null, alvo, efeito,
+      params: params || {}, intervalo: 0
+    };
+  }
+
+  function makeFieldWireds() {
+    return [
+      makeFieldWired("FW-COL", "Colisão do disco", "colisao", null, "DISCO", "rebaterDisco"),
+      makeFieldWired("FW-GOL-PLACAR", "Marcar gol no placar", "gol", null, "PLACAR", "marcarGol"),
+      makeFieldWired("FW-GOL-MURO", "Construir muro do gol", "gol", null, "MURO", "construirMuro"),
+      makeFieldWired("FW-GOL-DISCO", "Reiniciar disco no centro", "gol", null, "DISCO", "reiniciarDisco"),
+      makeFieldWired("FW-GOL-ARB", "Reorganizar árbitro", "gol", null, "ARB", "reiniciarArbitro"),
+      makeFieldWired("FW-GOL-FIM", "Finalizar pausa do gol", "gol", null, "CENA", "finalizarGol"),
+      makeFieldWired("FW-F1-RET", "F1 volta à referência", "idle", "retornoDefensor", "F1", "voltarOrigem", { lado: 0 }),
+      makeFieldWired("FW-F1-ATK", "F1 ataca o disco", "idle", "ataqueLado", "F1", "moverAtaque", { lado: 0 }),
+      makeFieldWired("FW-F1-DEF", "F1 defende o gol", "idle", "defesaLado", "F1", "moverDefesa", { lado: 0 }),
+      makeFieldWired("FW-F2-RET", "F2 volta à referência", "idle", "retornoDefensor", "F2", "voltarOrigem", { lado: 1 }),
+      makeFieldWired("FW-F2-ATK", "F2 ataca o disco", "idle", "ataqueLado", "F2", "moverAtaque", { lado: 1 }),
+      makeFieldWired("FW-F2-DEF", "F2 defende o gol", "idle", "defesaLado", "F2", "moverDefesa", { lado: 1 }),
+      makeFieldWired("FW-ARB-BUSCAR", "ARB busca disco parado", "idle", "arbDeveBuscar", "ARB", "arbBuscar"),
+      makeFieldWired("FW-ARB-CARREGAR", "ARB carrega disco", "idle", "arbCarregando", "ARB", "arbCarregar"),
+      makeFieldWired("FW-ARB-ENTREGAR", "ARB entrega disco no centro", "idle", "arbDeveEntregar", "DISCO", "entregarDisco"),
+      makeFieldWired("FW-ARB-RET", "ARB volta à referência", "idle", "arbDeveVoltar", "ARB", "voltarOrigem"),
+      makeFieldWired("FW-DISCO-FISICA", "Integrar física do disco", "idle", "sempre", "DISCO", "integrarDisco"),
+      makeFieldWired("FW-ENERGIA-FISICA", "Integrar energias nos blocos", "idle", "sempre", "ENERGIA", "integrarEnergias")
+    ];
+  }
+
   function resetField() {
     mode = "field";
     field = {
@@ -683,20 +716,27 @@
       walls: [makeFieldWall(0), makeFieldWall(1)],
       scores: [0, 0],
       lastTouch: null,
+      wireds: makeFieldWireds(),
+      pendingCollision: null,
+      pendingGoal: null,
+      goalScorer: null,
+      goalAttribute: null,
       energies: [],
       recentBlocks: [],
       entropyReserve: 0,
       goalPause: 0,
       attackSide: 0,
       time: 0,
-      nextEnergyId: 1
+      nextEnergyId: 1,
+      wiredExecutions: 0,
+      lastWired: null
     };
     for (const npc of field.npcs) recalculateFieldNPC(npc);
     events = [];
     eventId = 1;
     simTime = 0;
     running = true;
-    logEvent("Campo automático criado: F1 e F2 defendem os gols; ARB organiza o disco parado.", "ok");
+    logEvent("Campo automático criado com 18 wireds: F1 e F2 defendem os gols; ARB organiza o disco parado.", "ok");
     syncModeUI();
     render();
   }
@@ -803,37 +843,16 @@
     logEvent(`${npc.id} colidiu com o disco: impacto ${rawImpact.toFixed(1)}${controlled ? " e controle do disco" : " e rebatida"}.`);
   }
 
+  function queueFieldGoal(goalSide) {
+    if (field.pendingGoal) return false;
+    field.pendingGoal = { side: goalSide, scoringSide: 1 - goalSide };
+    return true;
+  }
+
   function registerFieldGoal(goalSide) {
-    const scoringSide = 1 - goalSide;
-    let scorer = field.lastTouch;
-    if (!scorer || scorer.role !== "defesa" || scorer.side !== scoringSide) {
-      scorer = field.npcs.find((npc) => npc.side === scoringSide);
-    }
-    field.scores[scoringSide] += 1;
-    field.attackSide = scoringSide;
-    const attribute = awardFieldAttribute(scorer);
-    field.disk.support = Math.min(30, field.disk.support + 1);
-    field.disk.force += 1;
-    if (field.disk.overload > 0) redirectFieldExcess(field.disk.overload, scorer);
-    buildNextFieldBlock(field.walls[scoringSide]);
-    logEvent(`GOL do time ${scoringSide === 0 ? "azul" : "laranja"}: ${scorer.id} recebeu 1 ponto de ${attribute}.`, "ok");
-    const disk = field.disk;
-    disk.x = 0;
-    disk.z = 0;
-    disk.y = 0.24;
-    disk.vx = 0;
-    disk.vz = 0;
-    disk.impact = 0;
-    disk.overload = 0;
-    disk.trail = [];
-    disk.stillTime = 0;
-    disk.carriedBy = null;
-    field.lastTouch = null;
-    field.goalPause = 1;
-    const referee = field.npcs.find((npc) => npc.role === "arbitro");
-    referee.state = "espera";
-    referee.x = referee.home.x;
-    referee.z = referee.home.z;
+    if (!queueFieldGoal(goalSide)) return false;
+    runFieldPrograms(0, true);
+    return true;
   }
 
   function checkFieldGoal(previousX) {
@@ -841,11 +860,11 @@
     const crossedLeft = (previousX >= -FIELD_X && disk.x < -FIELD_X) || disk.x < -FIELD_X - 0.25;
     const crossedRight = (previousX <= FIELD_X && disk.x > FIELD_X) || disk.x > FIELD_X + 0.25;
     if (crossedLeft && Math.abs(disk.z) <= GOAL_HALF) {
-      registerFieldGoal(0);
+      queueFieldGoal(0);
       return true;
     }
     if (crossedRight && Math.abs(disk.z) <= GOAL_HALF) {
-      registerFieldGoal(1);
+      queueFieldGoal(1);
       return true;
     }
     return false;
@@ -874,76 +893,181 @@
     field.energies = field.energies.filter((energy) => !energy.done);
   }
 
-  function updateFieldDefenders(dt) {
-    const disk = field.disk;
-    const attackSide = disk.vx > 0.1 ? 0 : disk.vx < -0.1 ? 1 : field.attackSide;
-    field.attackSide = attackSide;
-    for (const npc of field.npcs.filter((item) => item.role === "defesa")) {
-      npc.cooldown = Math.max(0, npc.cooldown - dt);
-      npc.moved = false;
-      if (field.goalPause > 0 || disk.carriedBy) {
-        fieldMove(npc, npc.home, dt);
-        continue;
-      }
-      const attack = npc.side === 0 ? 1 : -1;
-      const ownGoalX = npc.side === 0 ? -FIELD_X : FIELD_X;
-      const attacker = npc.side === attackSide;
-      const danger = (npc.side === 0 && disk.x < -3.5 && disk.vx < 0) || (npc.side === 1 && disk.x > 3.5 && disk.vx > 0);
-      let target;
-      if (attacker) {
-        target = { x: disk.x - attack * (disk.radius + 0.15), z: disk.z };
-      } else if (danger) {
-        const guardOffset = (0.75 - Math.min(0.5, npc.defense * 0.05)) * (npc.side === 0 ? -1 : 1);
-        target = { x: ownGoalX + (npc.side === 0 ? 0.4 : -0.4), z: disk.z + guardOffset };
-      } else {
-        target = npc.home;
-      }
-      fieldMove(npc, target, dt);
-    }
+  function fieldNPC(id) {
+    return field.npcs.find((npc) => npc.id === id);
   }
 
-  function updateFieldReferee(dt) {
-    const referee = field.npcs.find((npc) => npc.role === "arbitro");
+  function fieldCanPlay() {
+    return field.goalPause <= 0 && !field.disk.carriedBy && !field.pendingGoal;
+  }
+
+  function fieldAttackSide() {
+    if (field.disk.vx > 0.1) return 0;
+    if (field.disk.vx < -0.1) return 1;
+    return field.attackSide;
+  }
+
+  function fieldDanger(npc) {
     const disk = field.disk;
-    referee.moved = false;
-    if (disk.carriedBy === referee.id) {
-      const arrived = fieldMove(referee, { x: 0, z: 0 }, dt);
-      disk.x = referee.x;
-      disk.z = referee.z;
-      disk.y = 0.9;
-      if (arrived) {
-        disk.x = 0;
-        disk.z = 0;
-        disk.y = 0.24;
-        disk.vx = 0;
-        disk.vz = 0;
-        disk.carriedBy = null;
-        disk.stillTime = 0;
-        referee.state = "retorno";
-        logEvent("ARB levou o disco parado ao centro do campo.", "ok");
-      }
-      return;
+    return (npc.side === 0 && disk.x < -3.5 && disk.vx < 0) || (npc.side === 1 && disk.x > 3.5 && disk.vx > 0);
+  }
+
+  function evaluateFieldCondition(wired) {
+    if (wired.condicao === "sempre") return true;
+    const npc = fieldNPC(wired.alvo);
+    const disk = field.disk;
+    const side = Number.isFinite(wired.params.lado) ? wired.params.lado : npc && npc.side;
+    const attacker = side === fieldAttackSide();
+    const danger = npc ? fieldDanger(npc) : false;
+    if (wired.condicao === "retornoDefensor") return !fieldCanPlay() || (!attacker && !danger);
+    if (wired.condicao === "ataqueLado") return fieldCanPlay() && attacker;
+    if (wired.condicao === "defesaLado") return fieldCanPlay() && !attacker && danger;
+    if (wired.condicao === "arbDeveBuscar") {
+      const referee = fieldNPC("ARB");
+      return !disk.carriedBy && referee && (referee.state === "buscar" || (disk.stillTime >= 10 && fieldDistance(disk, { x: 0, z: 0 }) > 0.4));
     }
-    if (disk.carriedBy) return;
-    if (referee.state === "buscar") {
-      fieldMove(referee, disk, dt);
-      if (fieldDistance(referee, disk) < 0.5) {
-        disk.carriedBy = referee.id;
-        referee.state = "trazer";
+    if (wired.condicao === "arbCarregando") {
+      const referee = fieldNPC("ARB");
+      return disk.carriedBy === referee.id || referee.state === "trazer";
+    }
+    if (wired.condicao === "arbDeveEntregar") return fieldNPC("ARB").state === "entregar";
+    if (wired.condicao === "arbDeveVoltar") {
+      const referee = fieldNPC("ARB");
+      return referee.state === "retorno";
+    }
+    return false;
+  }
+
+  function applyFieldProgramEffect(wired, dt, event) {
+    field.wiredExecutions = (field.wiredExecutions || 0) + 1;
+    field.lastWired = wired.id;
+    const npc = fieldNPC(wired.alvo);
+    const disk = field.disk;
+    const params = wired.params || {};
+    if (wired.efeito === "moverAtaque" && npc) {
+      const attack = npc.side === 0 ? 1 : -1;
+      fieldMove(npc, { x: disk.x - attack * (disk.radius + 0.15), z: disk.z }, dt);
+      return true;
+    }
+    if (wired.efeito === "moverDefesa" && npc) {
+      const side = Number.isFinite(params.lado) ? params.lado : npc.side;
+      const ownGoalX = side === 0 ? -FIELD_X : FIELD_X;
+      const guardOffset = (0.75 - Math.min(0.5, npc.defense * 0.05)) * (side === 0 ? -1 : 1);
+      fieldMove(npc, { x: ownGoalX + (side === 0 ? 0.4 : -0.4), z: disk.z + guardOffset }, dt);
+      return true;
+    }
+    if (wired.efeito === "voltarOrigem" && npc) {
+      const arrived = fieldMove(npc, npc.home, dt);
+      if (arrived && npc.role === "arbitro") npc.state = "espera";
+      return arrived;
+    }
+    if (wired.efeito === "arbBuscar" && npc) {
+      fieldMove(npc, disk, dt);
+      if (fieldDistance(npc, disk) < 0.5) {
+        disk.carriedBy = npc.id;
+        npc.state = "trazer";
         logEvent("ARB encontrou o disco parado e começou a levá-lo ao centro.");
       }
-      return;
+      return true;
     }
-    if (referee.state === "retorno") {
-      if (fieldMove(referee, referee.home, dt)) referee.state = "espera";
-      return;
+    if (wired.efeito === "arbCarregar" && npc) {
+      const arrived = fieldMove(npc, { x: 0, z: 0 }, dt);
+      disk.x = npc.x;
+      disk.z = npc.z;
+      disk.y = 0.9;
+      if (arrived) npc.state = "entregar";
+      return true;
     }
-    if (disk.stillTime >= 10 && fieldDistance(disk, { x: 0, z: 0 }) > 0.4) {
-      referee.state = "buscar";
-      logEvent("ARB ativado: o disco ficou parado por dez segundos.");
-      fieldMove(referee, disk, dt);
-    } else {
-      fieldMove(referee, referee.home, dt);
+    if (wired.efeito === "entregarDisco") {
+      const referee = fieldNPC("ARB");
+      disk.x = 0;
+      disk.z = 0;
+      disk.y = 0.24;
+      disk.vx = 0;
+      disk.vz = 0;
+      disk.carriedBy = null;
+      disk.stillTime = 0;
+      referee.state = "retorno";
+      logEvent("ARB levou o disco parado ao centro do campo.", "ok");
+      return true;
+    }
+    if (wired.efeito === "integrarDisco") {
+      updateFieldDisk(dt);
+      return true;
+    }
+    if (wired.efeito === "integrarEnergias") {
+      updateFieldEnergies(dt);
+      return true;
+    }
+    if (wired.efeito === "rebaterDisco") {
+      const collision = event || field.pendingCollision;
+      if (!collision) return false;
+      const attack = collision.npc.side === 0 ? 1 : -1;
+      const direction = fieldDirection(collision.normalX * 0.7 + attack * 0.8, collision.normalZ * 0.7);
+      fieldKick(collision.npc, direction.x, direction.z, collision.power);
+      return true;
+    }
+    if (wired.efeito === "marcarGol") {
+      const goal = field.pendingGoal;
+      if (!goal) return false;
+      const scoringSide = goal.scoringSide;
+      let scorer = field.lastTouch;
+      if (!scorer || scorer.role !== "defesa" || scorer.side !== scoringSide) scorer = field.npcs.find((item) => item.side === scoringSide);
+      field.scores[scoringSide] += 1;
+      field.attackSide = scoringSide;
+      const attribute = awardFieldAttribute(scorer);
+      field.goalScorer = scorer;
+      field.goalAttribute = attribute;
+      disk.support = Math.min(30, disk.support + 1);
+      disk.force += 1;
+      if (disk.overload > 0) redirectFieldExcess(disk.overload, scorer);
+      logEvent(`GOL do time ${scoringSide === 0 ? "azul" : "laranja"}: ${scorer.id} recebeu 1 ponto de ${attribute}.`, "ok");
+      return true;
+    }
+    if (wired.efeito === "construirMuro") {
+      const goal = field.pendingGoal;
+      if (!goal) return false;
+      buildNextFieldBlock(field.walls[goal.scoringSide]);
+      return true;
+    }
+    if (wired.efeito === "reiniciarDisco") {
+      disk.x = 0;
+      disk.z = 0;
+      disk.y = 0.24;
+      disk.vx = 0;
+      disk.vz = 0;
+      disk.impact = 0;
+      disk.overload = 0;
+      disk.trail = [];
+      disk.stillTime = 0;
+      disk.carriedBy = null;
+      field.lastTouch = null;
+      return true;
+    }
+    if (wired.efeito === "reiniciarArbitro") {
+      fieldNPC("ARB").state = "retorno";
+      return true;
+    }
+    if (wired.efeito === "finalizarGol") {
+      field.goalPause = 1;
+      return true;
+    }
+    return false;
+  }
+
+  function runFieldPrograms(dt, eventsOnly) {
+    const collision = field.pendingCollision;
+    const goal = field.pendingGoal;
+    for (const wired of field.wireds) {
+      if (wired.gatilho === "colisao" && collision) applyFieldProgramEffect(wired, dt, collision);
+      else if (wired.gatilho === "gol" && goal) applyFieldProgramEffect(wired, dt, goal);
+    }
+    field.pendingCollision = null;
+    field.pendingGoal = null;
+    if (eventsOnly) return;
+    for (const wired of field.wireds) {
+      if (wired.gatilho !== "idle" || !evaluateFieldCondition(wired)) continue;
+      applyFieldProgramEffect(wired, dt, null);
     }
   }
 
@@ -994,33 +1118,39 @@
       }
     }
     checkFieldGoal(previousX);
-    if (field.goalPause > 0) return;
+    if (field.goalPause > 0 || field.pendingGoal) return;
     if (Math.hypot(disk.vx, disk.vz) < 0.08 && fieldDistance(disk, { x: 0, z: 0 }) > 0.4) disk.stillTime += dt;
     else disk.stillTime = 0;
   }
 
   function handleFieldCollisions() {
-    if (field.goalPause > 0 || field.disk.carriedBy) return;
+    if (field.goalPause > 0 || field.disk.carriedBy || field.pendingGoal || field.pendingCollision) return;
     for (const npc of field.npcs.filter((item) => item.role === "defesa")) {
       if (npc.cooldown > 0 || fieldDistance(npc, field.disk) > 0.52) continue;
       const normal = fieldDirection(field.disk.x - npc.x, field.disk.z - npc.z);
-      const attack = npc.side === 0 ? 1 : -1;
-      const direction = fieldDirection(normal.x * 0.7 + attack * 0.8, normal.z * 0.7);
-      fieldKick(npc, direction.x, direction.z, npc.impact + npc.speed * 0.4);
+      field.pendingCollision = {
+        npc,
+        normalX: normal.x,
+        normalZ: normal.z,
+        power: npc.impact + npc.speed * 0.4
+      };
+      break;
     }
   }
 
   function updateField(dt) {
     field.time += dt;
     field.goalPause = Math.max(0, field.goalPause - dt);
+    for (const npc of field.npcs) {
+      npc.cooldown = Math.max(0, npc.cooldown - dt);
+      npc.moved = false;
+    }
     for (const wall of field.walls) {
       for (const block of wall.blocks) block.flash = Math.max(0, block.flash - dt);
     }
-    updateFieldDefenders(dt);
-    updateFieldReferee(dt);
-    updateFieldDisk(dt);
+    runFieldPrograms(dt);
     handleFieldCollisions();
-    updateFieldEnergies(dt);
+    runFieldPrograms(0, true);
   }
 
   function makeBasis() {
@@ -1272,6 +1402,11 @@
         <strong>${block.id}</strong> // HP ${block.hp.toFixed(1)}/${block.maxHp} | dano ${block.damage.toFixed(1)} | absorção ${block.absorbed.toFixed(1)} | cor ${fieldBlockColor(block)}
       </div>`).join("");
     $("fieldWalls").innerHTML = wallSheets + (blockSheets ? `<h2 style="margin-top:8px;">Fichas recentes</h2>${blockSheets}` : "");
+    $("fieldWireds").innerHTML = field.wireds.map((wired) => `
+      <div class="wired">
+        <strong>${wired.id} // ${wired.nome}</strong><br>
+        <span class="help">${wired.gatilho}${wired.condicao ? ` + ${wired.condicao}` : ""} → ${wired.efeito} [${wired.alvo}]</span>
+      </div>`).join("");
   }
 
   function renderFieldScene() {
@@ -1456,7 +1591,7 @@
 
   globalThis.__engine = {
     update, render, reset, runWired, applyEffect, evaluateCondition, testEffects, testTriggers, testConditions, testEntropy,
-    changeEntropy, resetEntropyState, updateField, resetField, setMode, fieldKick, registerFieldGoal,
+    changeEntropy, resetEntropyState, updateField, resetField, setMode, fieldKick, registerFieldGoal, runFieldPrograms, queueFieldGoal,
     getObjects: () => objects, getNpcs: () => npcs, getMobs: () => mobs, getWireds: () => wireds,
     getEntropyObjects: () => entropyObjects, getEntropy: () => entropy, getField: () => field,
     getEvents: () => events, getState: () => ({ running, speed, simTime, entropy, mode }),
