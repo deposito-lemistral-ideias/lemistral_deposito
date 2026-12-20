@@ -4,7 +4,7 @@
 
 Esta é a fonte de verdade do projeto. A engine deve ensinar algorithmes, lógica de programação e digitação de forma incremental, com leitura quase intuitiva. O algoritmo é independente de linguagem e pode ser traduzido depois para HTML, JavaScript, Python, Bash, PHP, Portugol ou outra linguagem.
 
-O primeiro ambiente é um cenário 3D fictício e virtual, com NPCs em idle montando itens e mobs simples. A entropia cresce com o movimento e com os efeitos, e seus marcos criam novos objetos 3D. Sprites ASCII art e pixel art podem substituir os primitivos 3D posteriormente, sem mudar o algoritmo.
+O projeto tem dois modos no mesmo HTML offline: um laboratório de wireds com NPCs em idle montando itens e mobs, e um campo automático de disco com gols, fichas, árbitro e muros. No laboratório, a entropia cresce com o movimento e com os efeitos, e seus marcos criam novos objetos 3D. Sprites ASCII art e pixel art podem substituir os primitivos 3D posteriormente, sem mudar o algoritmo.
 
 ## Limite inicial de legibilidade
 
@@ -14,8 +14,9 @@ Como referência de aprendizagem incremental, use o formato de lições curtas d
 - Um algoritmo-raiz e um README.
 - No máximo 21 wireds de demonstração: 10 efeitos, 7 ativadores e 4 condições.
 - Três objetos-base, três NPCs e três mobs de construção.
-- Até oito objetos entrópicos simultâneos, criados pelos marcos de entropia ou pelo efeito manual.
-- Uma cena 3D e quatro temas de teste: efeitos, ativadores, condições e entropia.
+- Até oito objetos entrópicos simultâneos no laboratório, criados pelos marcos de entropia ou pelo efeito manual.
+- No campo: dois gols opostos, dois defensores, um árbitro, um disco e dois muros de 12 blocos cada, começando com quatro blocos por muro.
+- Uma cena 3D, quatro temas de teste no laboratório e o modo campo automático.
 - Nenhum arquivo obsoleto na árvore ativa; versões anteriores ficam no histórico Git como abandonware.
 
 ## INÍCIO
@@ -164,7 +165,83 @@ A entropia é uma grandeza de 0 a 100%. No idle, cada NPC em movimento contribui
 
 Cada travessia de marco para cima cria um objeto com posição, cor e forma próprios. O limite de oito objetos evita crescimento ilimitado da cena. A dissipação reduz somente o medidor; o reset remove os objetos entrópicos e reinicia o ciclo. Os novos wireds são E08–E10, T05–T07 e C04.
 
-### Estrutura dos wireds
+## Modo campo de disco
+
+### INÍCIO DO CAMPO
+
+```text
+criar campo com gols opostos em x = -6 e x = 6
+criar F1 defendendo o gol azul e F2 defendendo o gol laranja
+criar ARB no ponto de referência central
+criar disco no centro com suporte inicial de impacto 10
+criar dois muros laterais com 12 blocos cada e quatro blocos iniciais
+iniciar o modo idle automático
+```
+
+Os círculos no chão marcam os pontos de referência. F1 e F2 alternam entre atacar e cobrir o próprio gol; ARB permanece central até ser acionado.
+
+### MEIO DO CAMPO
+
+```text
+enquanto o campo estiver ativo:
+    definir o lado de ataque pela direção do disco
+    mover o defensor de ataque atrás do disco
+    manter o outro defensor próximo do próprio gol
+    detectar colisão NPC-disco e calcular a direção pela normal da colisão
+    mover o disco com atrito e registrar seu trajeto
+    desenhar o trajeto no chão como linha tracejada
+    verificar se o disco cruzou uma linha de gol
+    se o disco ficar parado por 10 segundos fora do centro:
+        ARB vai até o disco, carrega e leva ao centro
+    mover e resolver as energias dirigidas aos blocos
+    atualizar placar, fichas e log
+```
+
+A colisão combina a normal do contato com a direção de ataque do NPC. A defesa pode dominar o disco e redirecioná-lo ao centro; sem defesa suficiente, o disco apenas rebate. O rastro é limitado a 80 pontos e as energias ativas a 24 para preservar os recursos.
+
+### GOLS, ATRIBUTOS E DISCO
+
+```text
+QUANDO ocorre gol:
+    identificar o time que marcou
+    creditar o último NPC que tocou no disco, se pertence ao time que marcou
+    somar 1 no placar e 1 nos gols do NPC
+    distribuir 1 ponto no atributo com menor pontuação: velocidade, força ou defesa
+    aumentar suporte e força do disco
+    adicionar o próximo bloco ao muro do time que marcou
+    reiniciar o disco no centro
+```
+
+Cada ponto de velocidade aumenta o deslocamento em `0,25`; cada ponto de força aumenta o impacto em `1,1`; cada ponto de defesa melhora a cobertura do gol e a chance de controle do disco. A ficha do NPC e a ficha do disco ficam visíveis no painel lateral.
+
+### MUROS, ENERGIA E CORES
+
+```text
+QUANDO NPC colide com disco:
+    calcular impacto = força do NPC + movimento
+    se impacto <= suporte do disco:
+        enviar uma pequena energia do NPC para um bloco construído
+    SENÃO:
+        acumular a sobrecarga no disco
+        redirecionar o excedente para um bloco construído
+
+QUANDO energia chega a um bloco:
+    absorção = mínimo(absorção do bloco, energia recebida)
+    dano = energia recebida - absorção
+    reduzir HP do bloco e registrar dano, absorção e cor
+```
+
+Cada gol constrói um bloco; ao completar os 12 blocos, o muro reserva 10 de entropia futura. As cores indicam o estado: rosa para impacto recente, azul para absorção, verde/amarelo/laranja para dano crescente e cinza para bloco destruído. Cada bloco guarda HP, dano, absorção, impactos e cor própria.
+
+### FIM DO CAMPO
+
+```text
+mostrar placar, fichas dos NPCs, ficha do disco e fichas recentes dos blocos
+preservar o modo idle automático
+permitir pausar, retomar ou reiniciar somente o campo
+```
+
+## Estrutura dos wireds
 
 ```text
 WIRED
@@ -205,6 +282,8 @@ Testar condições de NPCs próximos, objeto em célula vizinha, item no invent�
 ### Tema 4 — Entropia
 
 Atravessar os marcos de 20%, 40%, 60%, 80% e 100%, conferir as cinco formas 3D, testar os ativadores T05–T07 e verificar o limite de oito objetos. O botão **Testar entropia** executa esse ciclo sem dependências externas.
+
+O modo campo também é testado por simulações automáticas de gols, atributos, rastro, retorno do árbitro, impacto nos blocos e construção completa dos muros.
 
 ## FIM
 

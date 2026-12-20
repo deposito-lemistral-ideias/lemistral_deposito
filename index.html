@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Engine Wireds 3D // entropia, efeitos e ativadores</title>
+<title>Engine Wireds 3D // campo de disco e laboratório</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { min-height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
@@ -19,6 +19,7 @@
   .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 10px; }
   canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
   #wiredList, #log { max-height: 230px; overflow: auto; font-size: 11px; }
+  #fieldSheets, #fieldWalls { max-height: 180px; overflow: auto; font-size: 11px; }
   progress { width: min(360px, 80%); height: 16px; accent-color: #f472b6; }
   #entropyValue { color: #f9a8d4; font-weight: 700; margin-left: 8px; }
   .wired { padding: 5px; border-bottom: 1px solid #1e293b; cursor: pointer; }
@@ -33,19 +34,23 @@
 <body>
 <div id="app">
   <div>
-    <h1>ENGINE WIREDS 3D // algoritmos, lógica e digitação</h1>
-    <p>Cena offline em idle: NPCs montam mobs e novos objetos 3D surgem com a entropia.</p>
+    <h1>ENGINE WIREDS 3D // campo de disco + laboratório</h1>
+    <p>Modo campo automático: gols, fichas, disco e muros; o laboratório de wireds permanece disponível.</p>
   </div>
   <div class="controls">
+    <button id="btnLab" class="active">Laboratório</button>
+    <button id="btnField">Campo de disco</button>
     <button id="btnPlay">Iniciar idle</button>
-    <button id="btnEffects">Testar efeitos</button>
-    <button id="btnTriggers">Testar ativadores</button>
-    <button id="btnConditions">Testar condições</button>
-    <button id="btnEntropy">Gerar entropia</button>
-    <button id="btnEntropyTest">Testar entropia</button>
+    <div id="labControls" class="controls">
+      <button id="btnEffects">Testar efeitos</button>
+      <button id="btnTriggers">Testar ativadores</button>
+      <button id="btnConditions">Testar condições</button>
+      <button id="btnEntropy">Gerar entropia</button>
+      <button id="btnEntropyTest">Testar entropia</button>
+    </div>
     <button id="btnReset">Reset</button>
   </div>
-  <div class="panel">
+  <div class="panel" id="entropyPanel">
     <h2>Entropia // marcos de 20% em 20%</h2>
     <progress id="entropyBar" max="100" value="0"></progress><span id="entropyValue">0%</span>
     <p id="entropyStatus">Os marcos criam objetos entrópicos na cena.</p>
@@ -53,8 +58,16 @@
   <div class="layout">
     <div class="panel"><canvas id="scene" width="900" height="540"></canvas></div>
     <div class="panel">
-      <h2>Wireds // clique para executar</h2>
+      <h2 id="wiredTitle">Wireds // clique para executar</h2>
       <div id="wiredList"></div>
+      <div id="fieldData" hidden>
+        <h2>Campo // placar e fichas</h2>
+        <p id="fieldScore"></p>
+        <div id="fieldSheets"></div>
+        <h2 style="margin-top:10px;">Muros e blocos</h2>
+        <div id="fieldWalls"></div>
+        <p class="help">Cores: rosa = impacto; azul = absorção; verde, amarelo e laranja = dano crescente; cinza = destruído.</p>
+      </div>
       <h2 style="margin-top:10px;">Eventos</h2>
       <div id="log"></div>
     </div>
@@ -83,6 +96,8 @@
   let entropy = 0;
   let entropyObjects = [];
   let entropySequence = 0;
+  let mode = "lab";
+  let field = null;
   const MAX_ENTROPY_OBJECTS = 8;
   const ENTROPY_STAGES = [
     { limite: 20, forma: "losango", cor: "#f472b6", nome: "Cristal entrópico" },
@@ -528,10 +543,484 @@
     if (!running) return;
     const sdt = dt * speed;
     simTime += sdt;
+    if (mode === "field" && field) {
+      updateField(sdt);
+      return;
+    }
     updateNPCs(sdt);
     updateEntropy(sdt);
     updateTriggers(sdt);
     updateConditions(sdt);
+  }
+
+  const FIELD_X = 6;
+  const FIELD_Z = 3;
+  const GOAL_HALF = 0.9;
+  const WALL_COLUMNS = 4;
+  const WALL_ROWS = 3;
+  const WALL_SIZE = WALL_COLUMNS * WALL_ROWS;
+  const WALL_INITIAL = 4;
+
+  function fieldDistance(a, b) {
+    return Math.hypot(a.x - b.x, a.z - b.z);
+  }
+
+  function fieldDirection(x, z) {
+    const length = Math.hypot(x, z);
+    if (length < 0.0001) return { x: 1, z: 0 };
+    return { x: x / length, z: z / length };
+  }
+
+  function fieldMove(npc, target, dt) {
+    const dx = target.x - npc.x;
+    const dz = target.z - npc.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance < 0.06) return true;
+    const step = Math.min(distance, npc.speed * dt);
+    npc.x += dx / distance * step;
+    npc.z += dz / distance * step;
+    npc.moved = true;
+    return distance - step < 0.06;
+  }
+
+  function makeFieldNPC(id, side, role, x, z) {
+    const defender = role === "defesa";
+    const baseSpeed = defender ? 1.8 : 2.2;
+    const baseImpact = defender ? 5 : 2;
+    return {
+      id, side, role, x, z, home: { x, z },
+      speed: baseSpeed, baseSpeed,
+      impact: baseImpact, baseImpact,
+      defense: 0, goals: 0, level: 1,
+      points: { velocidade: 0, forca: 0, defesa: 0 },
+      cooldown: 0, state: "espera", moved: false
+    };
+  }
+
+  function recalculateFieldNPC(npc) {
+    npc.speed = npc.baseSpeed + npc.points.velocidade * 0.25;
+    npc.impact = npc.baseImpact + npc.points.forca * 1.1;
+    npc.defense = npc.points.defesa;
+    npc.level = 1 + Math.floor(npc.goals / 3);
+  }
+
+  function awardFieldAttribute(npc) {
+    const attributes = ["velocidade", "forca", "defesa"];
+    let selected = attributes[0];
+    for (const attribute of attributes) {
+      if (npc.points[attribute] < npc.points[selected]) selected = attribute;
+    }
+    npc.points[selected] += 1;
+    npc.goals += 1;
+    recalculateFieldNPC(npc);
+    return selected;
+  }
+
+  function makeFieldDisk() {
+    return {
+      x: 0, y: 0.24, z: 0, vx: 0, vz: 0, radius: 0.24,
+      support: 10, impact: 0, overload: 0, force: 0, control: 0,
+      stillTime: 0, trail: [], carriedBy: null, lastTouch: null
+    };
+  }
+
+  function makeFieldBlock(side, index) {
+    const column = index % WALL_COLUMNS;
+    const row = Math.floor(index / WALL_COLUMNS);
+    const maxHp = 12 + row * 2;
+    return {
+      id: `B${side + 1}-${index + 1}`, side, index,
+      x: (column - 1.5) * 2,
+      y: 0.25 + row * 0.5,
+      z: (side === 0 ? -1 : 1) * (FIELD_Z + 0.35),
+      built: index < WALL_INITIAL,
+      maxHp, hp: maxHp,
+      absorption: 2 + index % 3,
+      damage: 0, absorbed: 0, impacts: 0, flash: 0
+    };
+  }
+
+  function makeFieldWall(side) {
+    return {
+      id: side === 0 ? "Muro norte" : "Muro sul",
+      side,
+      blocks: Array.from({ length: WALL_SIZE }, (_, index) => makeFieldBlock(side, index)),
+      built: WALL_INITIAL,
+      complete: false,
+      entropy: 0
+    };
+  }
+
+  function syncModeUI() {
+    $("fieldData").hidden = mode !== "field";
+    $("wiredList").hidden = mode === "field";
+    $("wiredTitle").hidden = mode === "field";
+    $("entropyPanel").hidden = mode === "field";
+    $("labControls").hidden = mode === "field";
+    $("btnLab").classList.toggle("active", mode === "lab");
+    $("btnField").classList.toggle("active", mode === "field");
+    if (running) $("btnPlay").textContent = "Pausar";
+    else $("btnPlay").textContent = mode === "field" ? "Iniciar campo" : "Iniciar idle";
+  }
+
+  function setMode(next) {
+    mode = next === "field" ? "field" : "lab";
+    if (mode === "field" && !field) resetField();
+    running = mode === "field";
+    syncModeUI();
+    render();
+  }
+
+  function resetField() {
+    mode = "field";
+    field = {
+      npcs: [
+        makeFieldNPC("F1", 0, "defesa", -4.7, 0),
+        makeFieldNPC("F2", 1, "defesa", 4.7, 0),
+        makeFieldNPC("ARB", -1, "arbitro", 0, 0)
+      ],
+      disk: makeFieldDisk(),
+      walls: [makeFieldWall(0), makeFieldWall(1)],
+      scores: [0, 0],
+      lastTouch: null,
+      energies: [],
+      recentBlocks: [],
+      entropyReserve: 0,
+      goalPause: 0,
+      attackSide: 0,
+      time: 0,
+      nextEnergyId: 1
+    };
+    for (const npc of field.npcs) recalculateFieldNPC(npc);
+    events = [];
+    eventId = 1;
+    simTime = 0;
+    running = true;
+    logEvent("Campo automático criado: F1 e F2 defendem os gols; ARB organiza o disco parado.", "ok");
+    syncModeUI();
+    render();
+  }
+
+  function fieldBlockColor(block) {
+    if (!block.built) return "#1e293b";
+    if (block.flash > 0) return "#f472b6";
+    if (block.hp <= 0) return "#475569";
+    if (block.damage === 0 && block.absorbed > 0) return "#38bdf8";
+    const ratio = block.hp / block.maxHp;
+    if (ratio > 0.66) return "#4ade80";
+    if (ratio > 0.33) return "#facc15";
+    return "#fb923c";
+  }
+
+  function buildNextFieldBlock(wall) {
+    const block = wall.blocks.find((item) => !item.built);
+    if (!block) return null;
+    block.built = true;
+    wall.built += 1;
+    if (wall.built === WALL_SIZE && !wall.complete) {
+      wall.complete = true;
+      wall.entropy = 10;
+      field.entropyReserve += 10;
+      logEvent(`${wall.id} completo: 10 de entropia futura reservada.`, "ok");
+    }
+    logEvent(`${block.id} foi adicionado a ${wall.id}.`);
+    return block;
+  }
+
+  function spawnFieldEnergy(from, target, power, color) {
+    if (field.energies.length >= 24) return null;
+    const energy = {
+      id: field.nextEnergyId++, x: from.x, y: 0.35, z: from.z,
+      target, power: Math.max(0, power), color: color || "#f472b6",
+      ttl: 3, done: false
+    };
+    field.energies.push(energy);
+    return energy;
+  }
+
+  function redirectFieldExcess(power, source, from) {
+    if (power <= 0) return false;
+    const origin = from || field.disk;
+    let target = null;
+    let best = Infinity;
+    for (const wall of field.walls) {
+      for (const block of wall.blocks) {
+        if (!block.built || block.hp <= 0) continue;
+        const distance = Math.hypot(block.x - origin.x, block.z - origin.z);
+        if (distance < best) {
+          best = distance;
+          target = block;
+        }
+      }
+    }
+    if (!target) return false;
+    spawnFieldEnergy(origin, target, power, "#f472b6");
+    logEvent(`Energia de ${power.toFixed(1)} de ${source.id} redirecionada para ${target.id}.`);
+    return true;
+  }
+
+  function applyFieldBlockImpact(block, power) {
+    const incoming = Math.max(0, power);
+    const absorbed = Math.min(block.absorption, incoming);
+    const damage = Math.max(0, incoming - absorbed);
+    block.hp = Math.max(0, block.hp - damage);
+    block.damage += damage;
+    block.absorbed += absorbed;
+    block.impacts += 1;
+    block.flash = 0.45;
+    field.recentBlocks.unshift(block);
+    if (field.recentBlocks.length > 6) field.recentBlocks.pop();
+    logEvent(`${block.id}: impacto ${incoming.toFixed(1)}, dano ${damage.toFixed(1)}, absorção ${absorbed.toFixed(1)}.`, damage > 0 ? "erro" : "ok");
+  }
+
+  function fieldKick(npc, directionX, directionZ, power) {
+    const disk = field.disk;
+    let direction = fieldDirection(directionX, directionZ);
+    const rawImpact = Math.max(1, power);
+    let velocity = rawImpact * 0.65;
+    const controlled = npc.defense > 0 && npc.defense >= rawImpact * 0.25;
+    if (controlled) {
+      direction = fieldDirection(-disk.x, -disk.z);
+      velocity *= Math.max(0.2, 1 - npc.defense * 0.06);
+      disk.control += 1;
+    }
+    disk.vx = direction.x * velocity;
+    disk.vz = direction.z * velocity;
+    disk.impact = rawImpact;
+    disk.stillTime = 0;
+    disk.lastTouch = npc;
+    field.lastTouch = npc;
+    field.attackSide = npc.side;
+    npc.cooldown = 0.55;
+    const excess = Math.max(0, rawImpact - disk.support);
+    if (excess > 0) {
+      disk.overload += excess;
+      disk.force += 1;
+      redirectFieldExcess(excess, npc);
+    } else {
+      redirectFieldExcess(rawImpact * 0.15, npc, { x: npc.x, z: npc.z });
+    }
+    logEvent(`${npc.id} colidiu com o disco: impacto ${rawImpact.toFixed(1)}${controlled ? " e controle do disco" : " e rebatida"}.`);
+  }
+
+  function registerFieldGoal(goalSide) {
+    const scoringSide = 1 - goalSide;
+    let scorer = field.lastTouch;
+    if (!scorer || scorer.role !== "defesa" || scorer.side !== scoringSide) {
+      scorer = field.npcs.find((npc) => npc.side === scoringSide);
+    }
+    field.scores[scoringSide] += 1;
+    field.attackSide = scoringSide;
+    const attribute = awardFieldAttribute(scorer);
+    field.disk.support = Math.min(30, field.disk.support + 1);
+    field.disk.force += 1;
+    if (field.disk.overload > 0) redirectFieldExcess(field.disk.overload, scorer);
+    buildNextFieldBlock(field.walls[scoringSide]);
+    logEvent(`GOL do time ${scoringSide === 0 ? "azul" : "laranja"}: ${scorer.id} recebeu 1 ponto de ${attribute}.`, "ok");
+    const disk = field.disk;
+    disk.x = 0;
+    disk.z = 0;
+    disk.y = 0.24;
+    disk.vx = 0;
+    disk.vz = 0;
+    disk.impact = 0;
+    disk.overload = 0;
+    disk.trail = [];
+    disk.stillTime = 0;
+    disk.carriedBy = null;
+    field.lastTouch = null;
+    field.goalPause = 1;
+    const referee = field.npcs.find((npc) => npc.role === "arbitro");
+    referee.state = "espera";
+    referee.x = referee.home.x;
+    referee.z = referee.home.z;
+  }
+
+  function checkFieldGoal(previousX) {
+    const disk = field.disk;
+    const crossedLeft = (previousX >= -FIELD_X && disk.x < -FIELD_X) || disk.x < -FIELD_X - 0.25;
+    const crossedRight = (previousX <= FIELD_X && disk.x > FIELD_X) || disk.x > FIELD_X + 0.25;
+    if (crossedLeft && Math.abs(disk.z) <= GOAL_HALF) {
+      registerFieldGoal(0);
+      return true;
+    }
+    if (crossedRight && Math.abs(disk.z) <= GOAL_HALF) {
+      registerFieldGoal(1);
+      return true;
+    }
+    return false;
+  }
+
+  function updateFieldEnergies(dt) {
+    for (const energy of field.energies) {
+      energy.ttl -= dt;
+      const target = energy.target;
+      const dx = target.x - energy.x;
+      const dy = target.y - energy.y;
+      const dz = target.z - energy.z;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance < 0.3) {
+        applyFieldBlockImpact(target, energy.power);
+        energy.done = true;
+      } else if (energy.ttl <= 0) {
+        energy.done = true;
+      } else {
+        const step = Math.min(distance, 6 * dt);
+        energy.x += dx / distance * step;
+        energy.y += dy / distance * step;
+        energy.z += dz / distance * step;
+      }
+    }
+    field.energies = field.energies.filter((energy) => !energy.done);
+  }
+
+  function updateFieldDefenders(dt) {
+    const disk = field.disk;
+    const attackSide = disk.vx > 0.1 ? 0 : disk.vx < -0.1 ? 1 : field.attackSide;
+    field.attackSide = attackSide;
+    for (const npc of field.npcs.filter((item) => item.role === "defesa")) {
+      npc.cooldown = Math.max(0, npc.cooldown - dt);
+      npc.moved = false;
+      if (field.goalPause > 0 || disk.carriedBy) {
+        fieldMove(npc, npc.home, dt);
+        continue;
+      }
+      const attack = npc.side === 0 ? 1 : -1;
+      const ownGoalX = npc.side === 0 ? -FIELD_X : FIELD_X;
+      const attacker = npc.side === attackSide;
+      const danger = (npc.side === 0 && disk.x < -3.5 && disk.vx < 0) || (npc.side === 1 && disk.x > 3.5 && disk.vx > 0);
+      let target;
+      if (attacker) {
+        target = { x: disk.x - attack * (disk.radius + 0.15), z: disk.z };
+      } else if (danger) {
+        const guardOffset = (0.75 - Math.min(0.5, npc.defense * 0.05)) * (npc.side === 0 ? -1 : 1);
+        target = { x: ownGoalX + (npc.side === 0 ? 0.4 : -0.4), z: disk.z + guardOffset };
+      } else {
+        target = npc.home;
+      }
+      fieldMove(npc, target, dt);
+    }
+  }
+
+  function updateFieldReferee(dt) {
+    const referee = field.npcs.find((npc) => npc.role === "arbitro");
+    const disk = field.disk;
+    referee.moved = false;
+    if (disk.carriedBy === referee.id) {
+      const arrived = fieldMove(referee, { x: 0, z: 0 }, dt);
+      disk.x = referee.x;
+      disk.z = referee.z;
+      disk.y = 0.9;
+      if (arrived) {
+        disk.x = 0;
+        disk.z = 0;
+        disk.y = 0.24;
+        disk.vx = 0;
+        disk.vz = 0;
+        disk.carriedBy = null;
+        disk.stillTime = 0;
+        referee.state = "retorno";
+        logEvent("ARB levou o disco parado ao centro do campo.", "ok");
+      }
+      return;
+    }
+    if (disk.carriedBy) return;
+    if (referee.state === "buscar") {
+      fieldMove(referee, disk, dt);
+      if (fieldDistance(referee, disk) < 0.5) {
+        disk.carriedBy = referee.id;
+        referee.state = "trazer";
+        logEvent("ARB encontrou o disco parado e começou a levá-lo ao centro.");
+      }
+      return;
+    }
+    if (referee.state === "retorno") {
+      if (fieldMove(referee, referee.home, dt)) referee.state = "espera";
+      return;
+    }
+    if (disk.stillTime >= 10 && fieldDistance(disk, { x: 0, z: 0 }) > 0.4) {
+      referee.state = "buscar";
+      logEvent("ARB ativado: o disco ficou parado por dez segundos.");
+      fieldMove(referee, disk, dt);
+    } else {
+      fieldMove(referee, referee.home, dt);
+    }
+  }
+
+  function updateFieldDisk(dt) {
+    const disk = field.disk;
+    if (disk.carriedBy) return;
+    const previousX = disk.x;
+    disk.x += disk.vx * dt;
+    disk.z += disk.vz * dt;
+    const friction = Math.max(0, 1 - dt * 0.7);
+    disk.vx *= friction;
+    disk.vz *= friction;
+    if (Math.hypot(disk.vx, disk.vz) < 0.08) {
+      disk.vx = 0;
+      disk.vz = 0;
+    }
+    if (Math.abs(disk.z) > FIELD_Z) {
+      const side = disk.z > 0 ? 1 : 0;
+      disk.z = (side === 0 ? -1 : 1) * FIELD_Z;
+      disk.vz *= -0.72;
+      const wall = field.walls[side];
+      let block = null;
+      let best = Infinity;
+      for (const candidate of wall.blocks) {
+        if (!candidate.built || candidate.hp <= 0) continue;
+        const distance = Math.abs(candidate.x - disk.x);
+        if (distance < best) {
+          best = distance;
+          block = candidate;
+        }
+      }
+      if (block) spawnFieldEnergy(disk, block, Math.max(1, disk.impact * 0.35 + disk.overload * 0.2), fieldBlockColor(block));
+      disk.impact *= 0.5;
+    }
+    if (disk.x < -FIELD_X && Math.abs(disk.z) > GOAL_HALF) {
+      disk.x = -FIELD_X;
+      disk.vx = Math.abs(disk.vx) * 0.65;
+    }
+    if (disk.x > FIELD_X && Math.abs(disk.z) > GOAL_HALF) {
+      disk.x = FIELD_X;
+      disk.vx = -Math.abs(disk.vx) * 0.65;
+    }
+    if (Math.hypot(disk.vx, disk.vz) > 0.1) {
+      const last = disk.trail[disk.trail.length - 1];
+      if (!last || Math.hypot(disk.x - last.x, disk.z - last.z) > 0.15) {
+        disk.trail.push({ x: disk.x, z: disk.z });
+        if (disk.trail.length > 80) disk.trail.shift();
+      }
+    }
+    checkFieldGoal(previousX);
+    if (field.goalPause > 0) return;
+    if (Math.hypot(disk.vx, disk.vz) < 0.08 && fieldDistance(disk, { x: 0, z: 0 }) > 0.4) disk.stillTime += dt;
+    else disk.stillTime = 0;
+  }
+
+  function handleFieldCollisions() {
+    if (field.goalPause > 0 || field.disk.carriedBy) return;
+    for (const npc of field.npcs.filter((item) => item.role === "defesa")) {
+      if (npc.cooldown > 0 || fieldDistance(npc, field.disk) > 0.52) continue;
+      const normal = fieldDirection(field.disk.x - npc.x, field.disk.z - npc.z);
+      const attack = npc.side === 0 ? 1 : -1;
+      const direction = fieldDirection(normal.x * 0.7 + attack * 0.8, normal.z * 0.7);
+      fieldKick(npc, direction.x, direction.z, npc.impact + npc.speed * 0.4);
+    }
+  }
+
+  function updateField(dt) {
+    field.time += dt;
+    field.goalPause = Math.max(0, field.goalPause - dt);
+    for (const wall of field.walls) {
+      for (const block of wall.blocks) block.flash = Math.max(0, block.flash - dt);
+    }
+    updateFieldDefenders(dt);
+    updateFieldReferee(dt);
+    updateFieldDisk(dt);
+    handleFieldCollisions();
+    updateFieldEnergies(dt);
   }
 
   function makeBasis() {
@@ -579,17 +1068,19 @@
     return { x: W * 0.5 + camera.x / camera.z * fov, y: H * 0.5 - camera.y / camera.z * fov, z: camera.z };
   }
 
-  function drawLine(W, H, a, b, basis, color, width) {
+  function drawLine(W, H, a, b, basis, color, width, dash) {
     const pa = toCam(a, basis);
     const pb = toCam(b, basis);
     if (pa.z < NEAR_CLIP || pb.z < NEAR_CLIP) return;
     const fov = Math.min(W, H) * 0.85;
     ctx.strokeStyle = color;
     ctx.lineWidth = width || 1;
+    ctx.setLineDash(dash || []);
     ctx.beginPath();
     ctx.moveTo(W * 0.5 + pa.x / pa.z * fov, H * 0.5 - pa.y / pa.z * fov);
     ctx.lineTo(W * 0.5 + pb.x / pb.z * fov, H * 0.5 - pb.y / pb.z * fov);
     ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   function rotatePoint(point, center, rotation) {
@@ -727,6 +1218,106 @@
     }
   }
 
+  function drawFieldCircle(W, H, center, radius, basis, color, dash) {
+    let previous = null;
+    for (let i = 0; i <= 16; i++) {
+      const angle = i / 16 * Math.PI * 2;
+      const point = { x: center.x + Math.cos(angle) * radius, y: 0.03, z: center.z + Math.sin(angle) * radius };
+      if (previous) drawLine(W, H, previous, point, basis, color, 1, dash);
+      previous = point;
+    }
+  }
+
+  function drawFieldGoal(faces, side) {
+    const x = side === 0 ? -FIELD_X : FIELD_X;
+    const color = side === 0 ? "#38bdf8" : "#fb923c";
+    for (const z of [-GOAL_HALF, GOAL_HALF]) {
+      addBox(faces, x, 0.7, z, 0.12, 1.4, 0.12, color, "#0f172a");
+    }
+    addBox(faces, x, 1.4, 0, 0.12, 0.12, GOAL_HALF * 2, color, "#0f172a");
+  }
+
+  function drawFieldNPC(faces, npc) {
+    const color = npc.role === "arbitro" ? "#facc15" : npc.side === 0 ? "#38bdf8" : "#fb923c";
+    addBox(faces, npc.x - 0.1, 0.25, npc.z, 0.12, 0.5, 0.12, "#334155");
+    addBox(faces, npc.x + 0.1, 0.25, npc.z, 0.12, 0.5, 0.12, "#334155");
+    addBox(faces, npc.x, 0.75, npc.z, 0.42, 0.55, 0.28, color);
+    addBox(faces, npc.x - 0.28, 0.78, npc.z, 0.1, 0.45, 0.1, color);
+    addBox(faces, npc.x + 0.28, 0.78, npc.z, 0.1, 0.45, 0.1, color);
+    addBox(faces, npc.x, 1.18, npc.z, 0.26, 0.26, 0.26, "#f1c27d");
+    addBox(faces, npc.x, 1.36, npc.z, npc.role === "arbitro" ? 0.42 : 0.34, 0.1, 0.42, npc.role === "arbitro" ? "#1e293b" : color);
+  }
+
+  function renderFieldData() {
+    if (!field) return;
+    const disk = field.disk;
+    $("fieldScore").textContent = `Time azul ${field.scores[0]} × ${field.scores[1]} time laranja | entropia reservada: ${field.entropyReserve}`;
+    const npcSheets = field.npcs.map((npc) => `
+      <div class="wired">
+        <strong>${npc.id} // ${npc.role} ${npc.side === 0 ? "azul" : npc.side === 1 ? "laranja" : "central"}</strong><br>
+        <span class="help">gols ${npc.goals} | nível ${npc.level} | velocidade ${npc.points.velocidade} | força ${npc.points.forca} | defesa ${npc.points.defesa}</span>
+      </div>`).join("");
+    const diskSheet = `
+      <div class="wired">
+        <strong>DISCO // suporte e carga</strong><br>
+        <span class="help">suporte ${disk.support.toFixed(1)} | impacto ${disk.impact.toFixed(1)} | sobrecarga ${disk.overload.toFixed(1)} | força ${disk.force} | controle ${disk.control}</span>
+      </div>`;
+    $("fieldSheets").innerHTML = npcSheets + diskSheet;
+    const wallSheets = field.walls.map((wall) => `
+      <div class="wired">
+        <strong>${wall.id}</strong> // ${wall.built}/${WALL_SIZE} blocos ${wall.complete ? "| completo: +10 entropia" : "| em construção"}
+      </div>`).join("");
+    const blockSheets = field.recentBlocks.map((block) => `
+      <div class="wired">
+        <strong>${block.id}</strong> // HP ${block.hp.toFixed(1)}/${block.maxHp} | dano ${block.damage.toFixed(1)} | absorção ${block.absorbed.toFixed(1)} | cor ${fieldBlockColor(block)}
+      </div>`).join("");
+    $("fieldWalls").innerHTML = wallSheets + (blockSheets ? `<h2 style="margin-top:8px;">Fichas recentes</h2>${blockSheets}` : "");
+  }
+
+  function renderFieldScene() {
+    const W = canvas.width;
+    const H = canvas.height;
+    const basis = makeBasis();
+    ctx.fillStyle = "#050810";
+    ctx.fillRect(0, 0, W, H);
+    const corners = [
+      { x: -FIELD_X, y: 0.02, z: -FIELD_Z }, { x: FIELD_X, y: 0.02, z: -FIELD_Z },
+      { x: FIELD_X, y: 0.02, z: FIELD_Z }, { x: -FIELD_X, y: 0.02, z: FIELD_Z }
+    ];
+    for (let i = 0; i < corners.length; i++) {
+      drawLine(W, H, corners[i], corners[(i + 1) % corners.length], basis, "#64748b", 1);
+    }
+    drawLine(W, H, { x: 0, y: 0.02, z: -FIELD_Z }, { x: 0, y: 0.02, z: FIELD_Z }, basis, "#64748b", 1);
+    drawFieldCircle(W, H, { x: 0, z: 0 }, 1, basis, "#64748b");
+    for (const npc of field.npcs) {
+      const color = npc.role === "arbitro" ? "#facc15" : npc.side === 0 ? "#38bdf8" : "#fb923c";
+      drawFieldCircle(W, H, npc.home, 0.35, basis, color, [3, 4]);
+    }
+    const disk = field.disk;
+    for (let i = 1; i < disk.trail.length; i++) {
+      const a = disk.trail[i - 1];
+      const b = disk.trail[i];
+      drawLine(W, H, { x: a.x, y: 0.035, z: a.z }, { x: b.x, y: 0.035, z: b.z }, basis, "#f472b6", 2, [6, 6]);
+    }
+    const faces = [];
+    for (const wall of field.walls) {
+      for (const block of wall.blocks) {
+        if (block.built) addBox(faces, block.x, block.y, block.z, 0.42, 0.42, 0.42, fieldBlockColor(block), "#0f172a");
+      }
+    }
+    drawFieldGoal(faces, 0);
+    drawFieldGoal(faces, 1);
+    for (const energy of field.energies) addOcta(faces, energy.x, energy.y, energy.z, 0.12, energy.color, null);
+    addSphere(faces, disk.x, disk.y, disk.z, disk.radius + Math.min(0.08, disk.force * 0.01), disk.overload > 0 ? "#f472b6" : "#e2e8f0", "#0f172a");
+    for (const npc of field.npcs) drawFieldNPC(faces, npc);
+    drawFaces(W, H, faces, basis);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(`PLACAR ${field.scores[0]} × ${field.scores[1]} | disco ${Math.hypot(disk.vx, disk.vz).toFixed(1)} | parado ${disk.stillTime.toFixed(1)}/10s`, 12, H - 26);
+    ctx.fillText(`ARB: ${field.npcs.find((npc) => npc.role === "arbitro").state} | entropia reservada: ${field.entropyReserve}`, 12, H - 12);
+  }
+
   function drawObject(faces, object) {
     if (object.forma === "losango") {
       addOcta(faces, object.x, object.y, object.z, 0.65, object.cor, "#0f172a");
@@ -751,6 +1342,10 @@
   }
 
   function renderScene() {
+    if (mode === "field" && field) {
+      renderFieldScene();
+      return;
+    }
     const W = canvas.width;
     const H = canvas.height;
     const basis = makeBasis();
@@ -777,6 +1372,11 @@
   }
 
   function renderStatus() {
+    if (mode === "field" && field) {
+      $("status").textContent = `Campo idle: ${running ? "ativo" : "pausado"} | gols ${field.scores[0]}×${field.scores[1]} | blocos ${field.walls.reduce((sum, wall) => sum + wall.built, 0)}/${field.walls.length * WALL_SIZE} | velocidade ${speed}x`;
+      renderFieldData();
+      return;
+    }
     $("status").textContent = `Objetos: ${objects.length} | Entrópicos: ${entropyObjects.length} | NPCs: ${npcs.length} | Wireds: ${wireds.length} | Eventos: ${events.length} | Velocidade: ${speed}x`;
     $("entropyBar").value = entropy;
     $("entropyValue").textContent = `${Math.round(entropy)}%`;
@@ -791,6 +1391,7 @@
   }
 
   function reset() {
+    mode = "lab";
     objects = [
       makeObject("A", -2, 0.6, 0, "#38bdf8"),
       makeObject("B", 2, 0.6, 0, "#fb923c"),
@@ -815,9 +1416,9 @@
     entropyObjects = [];
     entropySequence = 0;
     running = false;
-    $("btnPlay").textContent = "Iniciar idle";
     logEvent("Cena 3D criada. NPCs iniciarão a montagem dos mobs no idle.", "ok");
     renderWiredList();
+    syncModeUI();
     render();
   }
 
@@ -832,8 +1433,7 @@
 
   $("btnPlay").addEventListener("click", () => {
     running = !running;
-    $("btnPlay").textContent = running ? "Pausar idle" : "Iniciar idle";
-    $("btnPlay").classList.toggle("active", running);
+    syncModeUI();
   });
   $("btnEffects").addEventListener("click", testEffects);
   $("btnTriggers").addEventListener("click", testTriggers);
@@ -843,17 +1443,23 @@
     updateTriggers(0.01);
   });
   $("btnEntropyTest").addEventListener("click", testEntropy);
-  $("btnReset").addEventListener("click", reset);
+  $("btnLab").addEventListener("click", () => setMode("lab"));
+  $("btnField").addEventListener("click", () => setMode("field"));
+  $("btnReset").addEventListener("click", () => {
+    if (mode === "field") resetField();
+    else reset();
+  });
 
   reset();
+  setMode("field");
   requestAnimationFrame(loop);
 
   globalThis.__engine = {
     update, render, reset, runWired, applyEffect, evaluateCondition, testEffects, testTriggers, testConditions, testEntropy,
-    changeEntropy, resetEntropyState,
+    changeEntropy, resetEntropyState, updateField, resetField, setMode, fieldKick, registerFieldGoal,
     getObjects: () => objects, getNpcs: () => npcs, getMobs: () => mobs, getWireds: () => wireds,
-    getEntropyObjects: () => entropyObjects, getEntropy: () => entropy,
-    getEvents: () => events, getState: () => ({ running, speed, simTime, entropy }),
+    getEntropyObjects: () => entropyObjects, getEntropy: () => entropy, getField: () => field,
+    getEvents: () => events, getState: () => ({ running, speed, simTime, entropy, mode }),
     setRunning: (value) => { running = Boolean(value); },
     setSpeed: (value) => { speed = Number(value); }
   };

@@ -6,7 +6,7 @@ Deposito só do Le Mistral não utilizar sem manter organizado
 
 O projeto principal agora é uma engine simples para treinar algoritmos, lógica de programação e digitação. A fonte de verdade é [ALGORITHM.md](ALGORITHM.md), com início, meio e fim, efeitos, ativadores e condições de wireds em planos 3D.
 
-O teste inicial é [index.html](index.html), um arquivo HTML offline sem dependências. Nele, NPCs em idle montam mobs, geram entropia e ativam novos objetos 3D. Botões validam os temas de efeitos, ativadores, condições e entropia. Sprites ASCII art e pixel art podem ser introduzidos depois sem alterar o algoritmo.
+O teste é [index.html](index.html), um arquivo HTML offline sem dependências. Ele abre no modo **Campo de disco**, com jogo automático de gols, fichas, árbitro e muros; o botão **Laboratório** preserva os testes de wireds, entropia e objetos 3D. Sprites ASCII art e pixel art podem ser introduzidos depois sem alterar o algoritmo.
 
 ### Estrutura ativa
 
@@ -18,7 +18,7 @@ O teste inicial é [index.html](index.html), um arquivo HTML offline sem depend�
 
 ### Limite inicial
 
-Um HTML, um algoritmo-raiz, no máximo 21 wireds, três objetos-base, três NPCs, três mobs e até oito objetos entrópicos simultâneos. A legibilidade segue lições incrementais como as de freeCodeCamp e The Odin Project, sem copiar código.
+Um HTML, um algoritmo-raiz, no máximo 21 wireds no laboratório, três objetos-base, três NPCs, três mobs e até oito objetos entrópicos simultâneos. O campo usa dois gols, dois defensores, um árbitro, um disco e dois muros de 12 blocos. A legibilidade segue lições incrementais como as de freeCodeCamp e The Odin Project, sem copiar código.
 
 ### Ciclo de entropia
 
@@ -28,6 +28,15 @@ Um HTML, um algoritmo-raiz, no máximo 21 wireds, três objetos-base, três NPCs
 - E08 gera entropia, E09 a dissipa e E10 cria um objeto entrópico manual.
 - T05 reage ao limiar, T06 ao crescimento e T07 a uma colisão com entropia suficiente; C04 testa uma condição de entropia mínima.
 - O limite de oito objetos evita crescimento ilimitado. O reset limpa os objetos entrópicos e reinicia o medidor.
+
+### Campo de disco
+
+- O campo abre em idle automático com dois gols opostos, pontos de referência, **F1**, **F2** e **ARB**.
+- O disco segue a direção da colisão e deixa um rastro tracejado no chão. Se ficar parado por dez segundos fora do centro, ARB vai até ele e o leva ao centro.
+- Cada gol soma no placar, adiciona um ponto de **velocidade**, **força** ou **defesa** na ficha do NPC e constrói um bloco no muro do time que marcou.
+- O disco tem suporte, impacto, sobrecarga, força e controle próprios. O excedente de impacto e as descargas dos NPCs atingem blocos com energia.
+- Cada bloco guarda HP, dano, absorção e cor: rosa = impacto; azul = absorção; verde/amarelo/laranja = dano crescente; cinza = destruído.
+- Ao completar um muro de 12 blocos, são reservadas 10 de entropia futura. O painel lateral mostra placar, fichas e eventos; **Reset** reinicia o modo atual.
 
 ### Abandonware
 
