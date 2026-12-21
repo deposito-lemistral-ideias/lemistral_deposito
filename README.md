@@ -6,7 +6,7 @@ Deposito só do Le Mistral não utilizar sem manter organizado
 
 O projeto principal agora é uma engine simples para treinar algoritmos, lógica de programação e digitação. A fonte de verdade é [ALGORITHM.md](ALGORITHM.md), com início, meio e fim, efeitos, ativadores e condições de wireds em planos 3D.
 
-O teste é [index.html](index.html), um arquivo HTML offline sem dependências. Ele abre no modo **Campo de disco**, com jogo automático de gols, fichas, árbitro e muros; o botão **Laboratório** preserva os testes de wireds, entropia e objetos 3D. Sprites ASCII art e pixel art podem ser introduzidos depois sem alterar o algoritmo.
+O teste é [index.html](index.html), um arquivo HTML offline sem dependências. Ele abre no modo **Campo de disco**, com jogo automático de gols, fichas, árbitro e muros; o botão **Laboratório** preserva os testes de wireds, entropia e objetos 3D. A interface usa panels de vidro, fundo escuro e detalhes neon inspirados na referência enviada, tudo em CSS e Canvas offline, sem Tailwind, Three.js ou fontes externas. Sprites ASCII art e pixel art podem ser introduzidos depois sem alterar o algoritmo.
 
 ### Estrutura ativa
 

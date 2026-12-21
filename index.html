@@ -5,39 +5,64 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Engine Wireds 3D // campo de disco e laboratório</title>
 <style>
+  :root { color-scheme: dark; --bg: #060913; --panel: rgba(10,15,30,0.76); --line: rgba(148,163,184,0.16); --cyan: #22d3ee; --emerald: #34d399; --violet: #c084fc; --amber: #fbbf24; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { min-height: 100%; background: #070b14; color: #e2e8f0; font-family: system-ui, sans-serif; }
-  #app { max-width: 1400px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-  h1 { font-size: 17px; color: #7dd3fc; }
-  h2 { font-size: 13px; color: #7dd3fc; margin-bottom: 8px; }
-  p, .help { font-size: 12px; color: #94a3b8; }
-  .panel { background: rgba(10,16,30,0.92); border: 1px solid rgba(148,163,184,0.25); border-radius: 10px; padding: 10px; }
+  html, body { min-height: 100%; background: var(--bg); color: #e2e8f0; font-family: Inter, system-ui, sans-serif; }
+  body { background-image: radial-gradient(circle at 15% 10%, rgba(34,211,238,0.08), transparent 32%), radial-gradient(circle at 85% 80%, rgba(192,132,252,0.07), transparent 35%); background-attachment: fixed; }
+  [hidden] { display: none !important; }
+  #app { max-width: 1500px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .panel { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 32px rgba(0,0,0,0.45); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .hero { position: relative; overflow: hidden; padding: 14px 16px; }
+  .hero::after { content: ""; position: absolute; width: 180px; height: 180px; right: -60px; top: -100px; border-radius: 50%; background: rgba(34,211,238,0.08); pointer-events: none; }
+  .hero-kicker, .scene-caption { display: flex; align-items: center; gap: 7px; color: #94a3b8; font: 600 9px/1.2 ui-monospace, monospace; letter-spacing: 0.16em; text-transform: uppercase; }
+  .live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
+  h1 { margin-top: 7px; font-size: 18px; color: #f8fafc; letter-spacing: -0.02em; }
+  h2 { margin-bottom: 8px; color: var(--cyan); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  p, .help { color: #94a3b8; font-size: 11px; line-height: 1.45; }
+  .hero-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+  .hero-badges span, .scene-caption { padding: 4px 7px; border: 1px solid rgba(34,211,238,0.2); border-radius: 7px; background: rgba(34,211,238,0.07); color: #a5f3fc; font: 600 9px/1.2 ui-monospace, monospace; letter-spacing: 0.08em; }
+  .hero-badges span:nth-child(2) { border-color: rgba(52,211,153,0.25); background: rgba(52,211,153,0.08); color: #a7f3d0; }
+  .hero-badges span:nth-child(3) { border-color: rgba(192,132,252,0.25); background: rgba(192,132,252,0.08); color: #e9d5ff; }
   .controls { display: flex; flex-wrap: wrap; gap: 6px; }
-  button { background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  button:hover { background: #334155; }
-  button.active { background: #0284c7; border-color: #38bdf8; }
-  .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 10px; }
-  canvas { display: block; width: 100%; background: #050810; border-radius: 8px; }
-  #wiredList, #log { max-height: 230px; overflow: auto; font-size: 11px; }
-  #fieldSheets, #fieldWalls, #fieldWireds { max-height: 180px; overflow: auto; font-size: 11px; }
-  progress { width: min(360px, 80%); height: 16px; accent-color: #f472b6; }
-  #entropyValue { color: #f9a8d4; font-weight: 700; margin-left: 8px; }
-  .wired { padding: 5px; border-bottom: 1px solid #1e293b; cursor: pointer; }
-  .wired:hover { background: #162337; }
-  .wired strong { color: #bae6fd; }
+  .controls-bar { padding: 8px; border-radius: 14px; }
+  .controls .controls { padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
+  button { padding: 7px 11px; border: 1px solid rgba(100,116,139,0.45); border-radius: 10px; background: rgba(30,41,59,0.85); color: #f8fafc; font: 600 11px/1.2 Inter, system-ui, sans-serif; cursor: pointer; transition: all 0.18s cubic-bezier(0.22,1,0.36,1); }
+  button:hover { transform: translateY(-1px); filter: brightness(1.12); border-color: rgba(34,211,238,0.45); }
+  button:active { transform: translateY(0) scale(0.98); }
+  button.active { border-color: rgba(34,211,238,0.6); background: rgba(34,211,238,0.18); color: #cffafe; box-shadow: 0 0 16px rgba(34,211,238,0.12); }
+  #btnField.active { border-color: rgba(52,211,153,0.6); background: rgba(52,211,153,0.16); color: #a7f3d0; }
+  #btnReset:hover { border-color: rgba(251,113,133,0.55); background: rgba(251,113,133,0.12); }
+  .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 12px; align-items: start; }
+  .scene-panel { position: relative; overflow: hidden; padding: 8px; }
+  .scene-caption { width: max-content; margin: 2px 0 8px 4px; border: 0; background: none; color: #64748b; }
+  canvas { display: block; width: 100%; background: var(--bg); border-radius: 12px; box-shadow: inset 0 0 40px rgba(0,0,0,0.35); }
+  .inspector-panel { min-width: 0; }
+  #wiredList, #log { max-height: 210px; overflow: auto; font-size: 11px; }
+  #fieldSheets, #fieldWalls, #fieldWireds { max-height: 155px; overflow: auto; font-size: 11px; }
+  progress { width: min(360px, 80%); height: 14px; accent-color: var(--cyan); }
+  #entropyValue { margin-left: 8px; color: #a5f3fc; font-weight: 700; }
+  .wired { margin: 4px 0; padding: 7px 8px; border: 1px solid rgba(148,163,184,0.1); border-radius: 9px; background: rgba(15,23,42,0.55); cursor: pointer; }
+  .wired:hover { border-color: rgba(34,211,238,0.25); background: rgba(30,41,59,0.7); }
+  .wired strong { color: #a5f3fc; }
   .event { margin-bottom: 5px; }
-  .ok { color: #4ade80; }
+  .ok { color: var(--emerald); }
   .bad { color: #fb923c; }
-  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .status-panel { padding: 9px 12px; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: rgba(15,23,42,0.4); }
+  ::-webkit-scrollbar-thumb { border-radius: 9999px; background: rgba(100,116,139,0.45); }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } #app { padding: 9px; } }
 </style>
 </head>
 <body>
 <div id="app">
-  <div>
+  <div class="panel hero">
+    <div class="hero-kicker"><span class="live-dot"></span> ENGINE PRÓPRIA // OFFLINE</div>
     <h1>ENGINE WIREDS 3D // campo de disco + laboratório</h1>
     <p>Modo campo automático: gols, fichas, disco e muros; o laboratório de wireds permanece disponível.</p>
+    <div class="hero-badges"><span>CAMPO 3D</span><span>WIREDS</span><span>IDLE AUTOMÁTICO</span></div>
   </div>
-  <div class="controls">
+  <div class="controls panel controls-bar">
     <button id="btnLab" class="active">Laboratório</button>
     <button id="btnField">Campo de disco</button>
     <button id="btnPlay">Iniciar idle</button>
@@ -56,8 +81,11 @@
     <p id="entropyStatus">Os marcos criam objetos entrópicos na cena.</p>
   </div>
   <div class="layout">
-    <div class="panel"><canvas id="scene" width="900" height="540"></canvas></div>
-    <div class="panel">
+    <div class="panel scene-panel">
+      <div class="scene-caption"><span class="live-dot"></span> CENA 3D // RENDER OFFLINE</div>
+      <canvas id="scene" width="900" height="540"></canvas>
+    </div>
+    <div class="panel inspector-panel">
       <h2 id="wiredTitle">Wireds // clique para executar</h2>
       <div id="wiredList"></div>
       <div id="fieldData" hidden>
@@ -74,7 +102,7 @@
       <div id="log"></div>
     </div>
   </div>
-  <div class="panel help" id="status"></div>
+  <div class="panel help status-panel" id="status"></div>
 </div>
 
 <script>
@@ -745,10 +773,10 @@
     if (!block.built) return "#1e293b";
     if (block.flash > 0) return "#f472b6";
     if (block.hp <= 0) return "#475569";
-    if (block.damage === 0 && block.absorbed > 0) return "#38bdf8";
+    if (block.damage === 0 && block.absorbed > 0) return "#22d3ee";
     const ratio = block.hp / block.maxHp;
-    if (ratio > 0.66) return "#4ade80";
-    if (ratio > 0.33) return "#facc15";
+    if (ratio > 0.66) return "#34d399";
+    if (ratio > 0.33) return "#fbbf24";
     return "#fb923c";
   }
 
@@ -1198,6 +1226,33 @@
     return { x: W * 0.5 + camera.x / camera.z * fov, y: H * 0.5 - camera.y / camera.z * fov, z: camera.z };
   }
 
+  function paintSceneBackground(W, H) {
+    ctx.fillStyle = "#060913";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(34,211,238,0.035)";
+    ctx.beginPath();
+    ctx.arc(W * 0.18, H * 0.18, Math.min(W, H) * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(192,132,252,0.025)";
+    ctx.beginPath();
+    ctx.arc(W * 0.84, H * 0.78, Math.min(W, H) * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(148,163,184,0.045)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x < W; x += 54) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+    for (let y = 0; y < H; y += 54) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+  }
+
   function drawLine(W, H, a, b, basis, color, width, dash) {
     const pa = toCam(a, basis);
     const pb = toCam(b, basis);
@@ -1205,11 +1260,14 @@
     const fov = Math.min(W, H) * 0.85;
     ctx.strokeStyle = color;
     ctx.lineWidth = width || 1;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = width > 1 ? 8 : 4;
     ctx.setLineDash(dash || []);
     ctx.beginPath();
     ctx.moveTo(W * 0.5 + pa.x / pa.z * fov, H * 0.5 - pa.y / pa.z * fov);
     ctx.lineTo(W * 0.5 + pb.x / pb.z * fov, H * 0.5 - pb.y / pb.z * fov);
     ctx.stroke();
+    ctx.shadowBlur = 0;
     ctx.setLineDash([]);
   }
 
@@ -1326,12 +1384,42 @@
     }
   }
 
+  function shadeColor(color, factor) {
+    if (!/^#[0-9a-f]{6}$/i.test(color || "")) return color;
+    const value = parseInt(color.slice(1), 16);
+    const channel = (shift) => Math.max(0, Math.min(255, Math.round(((value >> shift) & 255) * factor)));
+    return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
+  }
+
+  function faceLight(points) {
+    const a = points[0];
+    const b = points[1];
+    const c = points[2];
+    const ux = b.x - a.x;
+    const uy = b.y - a.y;
+    const uz = b.z - a.z;
+    const vx = c.x - a.x;
+    const vy = c.y - a.y;
+    const vz = c.z - a.z;
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz) || 1;
+    return Math.abs((nx * 0.35 + ny * 0.75 + nz * 0.45) / length);
+  }
+
   function drawFaces(W, H, faces, basis) {
     const projected = [];
     for (const face of faces) {
       const points = face.points.map((point) => project(W, H, point, basis));
       if (points.some((point) => !point)) continue;
-      projected.push({ points, color: face.color, stroke: face.stroke, z: points.reduce((sum, point) => sum + point.z, 0) / points.length });
+      projected.push({
+        points,
+        color: face.color,
+        stroke: face.stroke,
+        light: faceLight(face.points),
+        z: points.reduce((sum, point) => sum + point.z, 0) / points.length
+      });
     }
     projected.sort((a, b) => b.z - a.z);
     for (const face of projected) {
@@ -1339,8 +1427,11 @@
       ctx.moveTo(face.points[0].x, face.points[0].y);
       for (let i = 1; i < face.points.length; i++) ctx.lineTo(face.points[i].x, face.points[i].y);
       ctx.closePath();
-      ctx.fillStyle = face.color;
+      ctx.fillStyle = shadeColor(face.color, 0.62 + Math.min(0.38, face.light * 0.38));
+      ctx.shadowColor = face.color;
+      ctx.shadowBlur = face.stroke ? 4 : 0;
       ctx.fill();
+      ctx.shadowBlur = 0;
       if (face.stroke) {
         ctx.strokeStyle = face.stroke;
         ctx.stroke();
@@ -1360,7 +1451,7 @@
 
   function drawFieldGoal(faces, side) {
     const x = side === 0 ? -FIELD_X : FIELD_X;
-    const color = side === 0 ? "#38bdf8" : "#fb923c";
+    const color = side === 0 ? "#22d3ee" : "#fb923c";
     for (const z of [-GOAL_HALF, GOAL_HALF]) {
       addBox(faces, x, 0.7, z, 0.12, 1.4, 0.12, color, "#0f172a");
     }
@@ -1368,12 +1459,13 @@
   }
 
   function drawFieldNPC(faces, npc) {
-    const color = npc.role === "arbitro" ? "#facc15" : npc.side === 0 ? "#38bdf8" : "#fb923c";
+    const color = npc.role === "arbitro" ? "#fbbf24" : npc.side === 0 ? "#22d3ee" : "#fb923c";
     addBox(faces, npc.x - 0.1, 0.25, npc.z, 0.12, 0.5, 0.12, "#334155");
     addBox(faces, npc.x + 0.1, 0.25, npc.z, 0.12, 0.5, 0.12, "#334155");
     addBox(faces, npc.x, 0.75, npc.z, 0.42, 0.55, 0.28, color);
     addBox(faces, npc.x - 0.28, 0.78, npc.z, 0.1, 0.45, 0.1, color);
     addBox(faces, npc.x + 0.28, 0.78, npc.z, 0.1, 0.45, 0.1, color);
+    addSphere(faces, npc.x, 0.98, npc.z, 0.17, color, "#0f172a");
     addBox(faces, npc.x, 1.18, npc.z, 0.26, 0.26, 0.26, "#f1c27d");
     addBox(faces, npc.x, 1.36, npc.z, npc.role === "arbitro" ? 0.42 : 0.34, 0.1, 0.42, npc.role === "arbitro" ? "#1e293b" : color);
   }
@@ -1413,26 +1505,34 @@
     const W = canvas.width;
     const H = canvas.height;
     const basis = makeBasis();
-    ctx.fillStyle = "#050810";
-    ctx.fillRect(0, 0, W, H);
+    paintSceneBackground(W, H);
+    for (let x = -4; x <= 4; x += 2) {
+      drawLine(W, H, { x, y: 0.01, z: -FIELD_Z }, { x, y: 0.01, z: FIELD_Z }, basis, "rgba(34,211,238,0.09)", 1);
+    }
+    for (let z = -2; z <= 2; z += 2) {
+      drawLine(W, H, { x: -FIELD_X, y: 0.01, z }, { x: FIELD_X, y: 0.01, z }, basis, "rgba(34,211,238,0.09)", 1);
+    }
     const corners = [
       { x: -FIELD_X, y: 0.02, z: -FIELD_Z }, { x: FIELD_X, y: 0.02, z: -FIELD_Z },
       { x: FIELD_X, y: 0.02, z: FIELD_Z }, { x: -FIELD_X, y: 0.02, z: FIELD_Z }
     ];
     for (let i = 0; i < corners.length; i++) {
-      drawLine(W, H, corners[i], corners[(i + 1) % corners.length], basis, "#64748b", 1);
+      drawLine(W, H, corners[i], corners[(i + 1) % corners.length], basis, "rgba(34,211,238,0.55)", 1.5);
     }
-    drawLine(W, H, { x: 0, y: 0.02, z: -FIELD_Z }, { x: 0, y: 0.02, z: FIELD_Z }, basis, "#64748b", 1);
-    drawFieldCircle(W, H, { x: 0, z: 0 }, 1, basis, "#64748b");
+    drawLine(W, H, { x: 0, y: 0.02, z: -FIELD_Z }, { x: 0, y: 0.02, z: FIELD_Z }, basis, "rgba(52,211,153,0.45)", 1);
+    drawFieldCircle(W, H, { x: 0, z: 0 }, 1, basis, "rgba(52,211,153,0.45)");
+    drawFieldCircle(W, H, { x: -FIELD_X, z: 0 }, GOAL_HALF, basis, "rgba(34,211,238,0.4)", [3, 4]);
+    drawFieldCircle(W, H, { x: FIELD_X, z: 0 }, GOAL_HALF, basis, "rgba(251,146,60,0.4)", [3, 4]);
     for (const npc of field.npcs) {
-      const color = npc.role === "arbitro" ? "#facc15" : npc.side === 0 ? "#38bdf8" : "#fb923c";
+      const color = npc.role === "arbitro" ? "#fbbf24" : npc.side === 0 ? "#22d3ee" : "#fb923c";
       drawFieldCircle(W, H, npc.home, 0.35, basis, color, [3, 4]);
     }
     const disk = field.disk;
+    drawFieldCircle(W, H, disk, 0.38, basis, disk.overload > 0 ? "#f472b6" : "#22d3ee", [3, 4]);
     for (let i = 1; i < disk.trail.length; i++) {
       const a = disk.trail[i - 1];
       const b = disk.trail[i];
-      drawLine(W, H, { x: a.x, y: 0.035, z: a.z }, { x: b.x, y: 0.035, z: b.z }, basis, "#f472b6", 2, [6, 6]);
+      drawLine(W, H, { x: a.x, y: 0.035, z: a.z }, { x: b.x, y: 0.035, z: b.z }, basis, disk.overload > 0 ? "#f472b6" : "#22d3ee", 2, [6, 6]);
     }
     const faces = [];
     for (const wall of field.walls) {
@@ -1443,11 +1543,13 @@
     drawFieldGoal(faces, 0);
     drawFieldGoal(faces, 1);
     for (const energy of field.energies) addOcta(faces, energy.x, energy.y, energy.z, 0.12, energy.color, null);
-    addSphere(faces, disk.x, disk.y, disk.z, disk.radius + Math.min(0.08, disk.force * 0.01), disk.overload > 0 ? "#f472b6" : "#e2e8f0", "#0f172a");
+    addSphere(faces, disk.x, disk.y, disk.z, disk.radius + Math.min(0.08, disk.force * 0.01), disk.overload > 0 ? "#f472b6" : "#a5f3fc", "#0f172a");
     for (const npc of field.npcs) drawFieldNPC(faces, npc);
     drawFaces(W, H, faces, basis);
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "11px monospace";
+    ctx.fillStyle = "rgba(6,9,19,0.72)";
+    ctx.fillRect(8, H - 42, W - 16, 34);
+    ctx.fillStyle = "#a5f3fc";
+    ctx.font = "10px ui-monospace, monospace";
     ctx.textAlign = "left";
     ctx.fillText(`PLACAR ${field.scores[0]} × ${field.scores[1]} | disco ${Math.hypot(disk.vx, disk.vz).toFixed(1)} | parado ${disk.stillTime.toFixed(1)}/10s`, 12, H - 26);
     ctx.fillText(`ARB: ${field.npcs.find((npc) => npc.role === "arbitro").state} | entropia reservada: ${field.entropyReserve}`, 12, H - 12);
@@ -1470,9 +1572,10 @@
   }
 
   function drawNPC(faces, npc) {
-    const color = npc.id === "N1" ? "#38bdf8" : npc.id === "N2" ? "#4ade80" : "#fb923c";
+    const color = npc.id === "N1" ? "#22d3ee" : npc.id === "N2" ? "#34d399" : "#c084fc";
     addBox(faces, npc.x, 0.35, npc.z, 0.18, 0.7, 0.18, "#334155");
     addBox(faces, npc.x, 0.9, npc.z, 0.45, 0.55, 0.3, color);
+    addSphere(faces, npc.x, 1.0, npc.z, 0.16, color, "#0f172a");
     addBox(faces, npc.x, 1.35, npc.z, 0.28, 0.28, 0.28, "#f1c27d");
   }
 
@@ -1484,11 +1587,10 @@
     const W = canvas.width;
     const H = canvas.height;
     const basis = makeBasis();
-    ctx.fillStyle = "#050810";
-    ctx.fillRect(0, 0, W, H);
+    paintSceneBackground(W, H);
     for (let i = -6; i <= 6; i += 2) {
-      drawLine(W, H, { x: i, y: 0, z: -6 }, { x: i, y: 0, z: 6 }, basis, "rgba(148,163,184,0.16)", 1);
-      drawLine(W, H, { x: -6, y: 0, z: i }, { x: 6, y: 0, z: i }, basis, "rgba(148,163,184,0.16)", 1);
+      drawLine(W, H, { x: i, y: 0, z: -6 }, { x: i, y: 0, z: 6 }, basis, "rgba(34,211,238,0.12)", 1);
+      drawLine(W, H, { x: -6, y: 0, z: i }, { x: 6, y: 0, z: i }, basis, "rgba(34,211,238,0.12)", 1);
     }
     const faces = [];
     for (const object of objects) drawObject(faces, object);
