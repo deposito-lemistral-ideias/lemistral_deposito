@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jogos 3D — Labirinto e Expedições</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: 'Trebuchet MS', Verdana, sans-serif;
+      background: #0b1020;
+      color: #e8ecf5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #0b1020;
+    }
+
+    .main-menu {
+      flex: 0 0 auto;
+      background: rgba(20, 27, 51, 0.98);
+      border-bottom: 2px solid #2c3a63;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      z-index: 10;
+    }
+
+    .menu-content {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 12px 18px;
+    }
+
+    .menu-title {
+      color: #ffd76a;
+      font-size: 1.1rem;
+      font-weight: bold;
+      white-space: nowrap;
+    }
+
+    .menu-links {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .menu-links button {
+      border: 1px solid #2c3a63;
+      border-radius: 8px;
+      padding: 8px 12px;
+      background: #0b1020;
+      color: #e8ecf5;
+      font: inherit;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s, color 0.2s;
+    }
+
+    .menu-links button:hover,
+    .menu-links button:focus-visible {
+      border-color: #ffd76a;
+      outline: none;
+    }
+
+    .menu-links button[aria-pressed='true'] {
+      border-color: #ffd76a;
+      background: #ffd76a;
+      color: #3a2a00;
+      font-weight: bold;
+    }
+
+    .frames {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+    }
+
+    .game-frame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #0b1020;
+    }
+
+    .game-frame[hidden] {
+      display: none;
+    }
+
+    @media (max-width: 700px) {
+      .menu-content {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 10px;
+        padding: 10px 12px;
+      }
+
+      .menu-links {
+        justify-content: flex-start;
+        width: 100%;
+      }
+
+      .menu-links button {
+        flex: 1 1 30%;
+        padding: 8px 6px;
+        font-size: 0.78rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="main-menu">
+    <div class="menu-content">
+      <div class="menu-title">Jogos 3D</div>
+      <nav class="menu-links" aria-label="Selecionar jogo">
+        <button type="button" data-frame="frame-labirinto" aria-controls="frame-labirinto" aria-pressed="true">
+          Labirinto
+        </button>
+        <button type="button" data-frame="frame-expedicao-tls" aria-controls="frame-expedicao-tls" aria-pressed="false">
+          Expedição TLS
+        </button>
+        <button type="button" data-frame="frame-expedicao-mosaico" aria-controls="frame-expedicao-mosaico" aria-pressed="false">
+          Expedição Mosaico
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="frames">
+    <iframe
+      id="frame-labirinto"
+      class="game-frame"
+      src="jogos/c%C3%B3dices-3d-labirinto-de-eletrozerax-webgl.html"
+      title="Labirinto de Eletrozerax"
+      allow="autoplay; fullscreen"
+      allowfullscreen
+    ></iframe>
+    <iframe
+      id="frame-expedicao-tls"
+      class="game-frame"
+      src="jogos/expedi_o_tri_dica_lo_fi_certificados_tls.html"
+      title="Expedição Triádica — Certificados TLS"
+      allow="autoplay; fullscreen"
+      allowfullscreen
+      hidden
+    ></iframe>
+    <iframe
+      id="frame-expedicao-mosaico"
+      class="game-frame"
+      src="jogos/expedi_o_tri_dica_lo_fi_mosaico_s_f_t_v_4_npc.html"
+      title="Expedição Triádica — Mosaico e TLS"
+      allow="autoplay; fullscreen"
+      allowfullscreen
+      hidden
+    ></iframe>
+  </main>
+
+  <script>
+    const menuButtons = Array.from(document.querySelectorAll('[data-frame]'));
+    const gameFrames = Array.from(document.querySelectorAll('.game-frame'));
+
+    function showFrame(frameId) {
+      gameFrames.forEach(frame => {
+        frame.hidden = frame.id !== frameId;
+      });
+
+      menuButtons.forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.frame === frameId));
+      });
+
+      const activeFrame = document.getElementById(frameId);
+      if (activeFrame && activeFrame.contentWindow) {
+        try {
+          activeFrame.contentWindow.dispatchEvent(new Event('resize'));
+        } catch (error) {
+        }
+      }
+    }
+
+    menuButtons.forEach(button => {
+      button.addEventListener('click', () => showFrame(button.dataset.frame));
+    });
+
+    showFrame('frame-labirinto');
+  </script>
+</body>
+</html>
