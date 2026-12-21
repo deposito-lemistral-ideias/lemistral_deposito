@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expedição Triádica · Lo-Fi, Mosaico [s][f][t][v] &amp; TLS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root { color-scheme: dark; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #060913; font-family: 'Inter', system-ui, sans-serif; user-select: none;
+    }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .font-mono-code { font-family: 'JetBrains Mono', monospace; }
+    .glass-panel {
+      background: rgba(10, 15, 30, 0.76);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .btn-control { transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
+    .btn-control:hover { transform: translateY(-1px); filter: brightness(1.12); }
+    .btn-control:active { transform: translateY(0) scale(0.98); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 9999px; }
+  </style>
+</head>
+<body class="text-slate-100 antialiased">
+
+  <!-- Cena 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Barra Superior Minimalista -->
+  <header class="fixed top-3 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-1.5rem)] max-w-6xl pointer-events-none">
+    <div class="glass-panel rounded-2xl px-3.5 py-2 sm:px-5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2.5 pointer-events-auto">
+      <div class="flex items-center gap-3 sm:gap-5">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]"></span>
+          <div>
+            <span class="block text-[9px] font-semibold uppercase tracking-widest text-slate-400">Expedição</span>
+            <span id="hud-score" class="text-sm sm:text-base font-extrabold font-mono-code text-white">0 pts</span>
+          </div>
+        </div>
+        <div class="h-6 w-px bg-slate-700/60"></div>
+        <div>
+          <span class="block text-[9px] font-semibold uppercase tracking-widest text-slate-400">Flags</span>
+          <span id="hud-flags" class="text-sm sm:text-base font-bold font-mono-code text-emerald-400">0</span>
+        </div>
+        <div class="h-6 w-px bg-slate-700/60"></div>
+        <div>
+          <span class="block text-[9px] font-semibold uppercase tracking-widest text-slate-400">Mosaico</span>
+          <span id="hud-frag-total" class="text-sm sm:text-base font-bold font-mono-code text-cyan-300">0 tri</span>
+        </div>
+        <div class="h-6 w-px bg-slate-700/60 hidden md:block"></div>
+        <div class="hidden md:block">
+          <span class="block text-[9px] font-semibold uppercase tracking-widest text-slate-400">Gates TLS</span>
+          <div class="flex items-center gap-1 mt-0.5 text-[9px] font-mono-code">
+            <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-400/25">DV</span>
+            <span class="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-400/25">OV</span>
+            <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">EV</span>
+            <span class="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-400/25">SAN</span>
+            <span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-400/25">IoT</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Status Rápido dos 4 NPCs -->
+      <div id="hud-npcs" class="flex flex-wrap items-center gap-1.5"></div>
+
+      <!-- Controles de Áudio & Mosaico -->
+      <div class="flex items-center gap-1.5">
+        <button id="btn-mosaic" class="btn-control px-2.5 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-semibold text-[11px] cursor-pointer">
+          Mosaico: ON
+        </button>
+        <button id="btn-lofi" class="btn-control px-2.5 py-1.5 rounded-xl bg-violet-500/20 border border-violet-400/40 text-violet-200 font-semibold text-[11px] cursor-pointer">
+          ▶ Lo-Fi: OFF
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Discreto -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-xl glass-panel text-xs font-semibold text-emerald-300 border border-emerald-400/35 opacity-0 pointer-events-none transition-opacity duration-300">
+    Pronto!
+  </div>
+
+  <!-- Painel Compacto: Mosaico [s][f][t][v], Trajetória (3 Voltas) & 4º NPC -->
+  <section id="panel-traj" class="fixed left-3 bottom-16 z-20 w-[min(430px,calc(100vw-1.5rem))] glass-panel rounded-2xl p-3 space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></span>
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-amber-200">Mosaico [s][f][t][v] &amp; Trajetória</h3>
+      </div>
+      <div class="flex items-center gap-1">
+        <span id="traj-cycle-badge" class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/30 text-[10px] font-mono-code text-violet-200">Volta 1/3</span>
+        <button id="btn-toggle-lines" class="btn-control px-2 py-0.5 rounded-lg bg-slate-800/90 border border-slate-600/40 text-[10px] font-semibold text-slate-200 cursor-pointer">Mira: ON</button>
+      </div>
+    </div>
+
+    <!-- Seletor de Foco (Todos / AZUL / LARANJA / VIOLETA / ESMERALDA) -->
+    <div class="flex flex-wrap items-center gap-1" id="focus-buttons">
+      <button data-focus="all" class="btn-control px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 cursor-pointer">Todos</button>
+      <button data-focus="0" class="btn-control px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-800/80 border border-slate-700 text-cyan-300 cursor-pointer">AZUL</button>
+      <button data-focus="1" class="btn-control px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-800/80 border border-slate-700 text-orange-300 cursor-pointer">LARANJA</button>
+      <button data-focus="2" class="btn-control px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-800/80 border border-slate-700 text-purple-300 cursor-pointer">VIOLETA</button>
+      <button data-focus="3" class="btn-control px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-800/80 border border-slate-700 text-emerald-300 cursor-pointer">ESMERALDA</button>
+    </div>
+
+    <!-- Âncora Atual & Sequência de Fragmentos até o Objeto -->
+    <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-2 space-y-1 text-[10px] font-mono-code">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-400">Âncora atual: <b id="ui-cur-frag" class="text-cyan-300">[1][1][1][1]</b></span>
+        <span class="text-slate-400">Alvo: <b id="ui-tgt-frag" class="text-amber-300">--</b></span>
+      </div>
+      <div class="text-slate-300 leading-snug break-all">
+        <span class="text-slate-500">Rota:</span> <span id="ui-route-seq" class="text-emerald-300">Calculando fragmentos...</span>
+      </div>
+    </div>
+
+    <!-- Status & Média das 3 Voltas + 4º NPC -->
+    <div class="grid grid-cols-3 gap-1.5 text-center font-mono-code text-[10px]">
+      <div class="rounded-lg bg-slate-900/70 border border-slate-800 p-1.5">
+        <span class="block text-[9px] text-slate-400">Dist. Média</span>
+        <b id="ui-avg-dist" class="text-white">0.0 m</b>
+      </div>
+      <div class="rounded-lg bg-slate-900/70 border border-slate-800 p-1.5">
+        <span class="block text-[9px] text-slate-400">Coletas / 3V</span>
+        <b id="ui-samples" class="text-cyan-300">0/6</b>
+      </div>
+      <div class="rounded-lg bg-slate-900/70 border border-slate-800 p-1.5">
+        <span class="block text-[9px] text-slate-400">4º NPC</span>
+        <b id="ui-npc4-status" class="text-amber-300">AGUARDANDO</b>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[10px] text-slate-400">Âncoras ativas na pista: <b id="ui-anchor-count" class="text-slate-200 font-mono-code">0</b></span>
+      <button id="btn-release-npc4" class="btn-control px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold text-[10px] cursor-pointer">
+        Liberar 4º NPC
+      </button>
+    </div>
+  </section>
+
+  <!-- Painel Compacto: Inspetor TLS (Canto Inferior Direito) -->
+  <aside id="panel-tls" class="fixed right-3 bottom-16 z-20 w-[min(320px,calc(100vw-1.5rem))] glass-panel rounded-2xl p-3 space-y-2 hidden lg:block">
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-cyan-200">Inspetor TLS (HTTPS)</h3>
+      </div>
+      <span class="text-[9px] font-mono-code text-slate-400">TLS 1.3</span>
+    </div>
+    <div id="tls-feed" class="space-y-1.5 max-h-36 overflow-y-auto text-[10px] font-mono-code pr-1">
+      <div class="p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-slate-400">Aguardando NPC cruzar gate TLS...</div>
+    </div>
+  </aside>
+
+  <!-- Barra Inferior de Controles -->
+  <footer class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-1.5rem)] max-w-fit pointer-events-none">
+    <div class="glass-panel rounded-2xl p-1.5 flex flex-wrap items-center justify-center gap-1.5 pointer-events-auto">
+      <button id="btn-pause" class="btn-control px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600/40 text-slate-200 font-semibold text-xs cursor-pointer">Pausar</button>
+      <button id="btn-speed" class="btn-control px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600/40 text-slate-200 font-semibold text-xs font-mono-code cursor-pointer">1x</button>
+      <button id="btn-orbit" class="btn-control px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-emerald-400/35 text-emerald-300 font-semibold text-xs cursor-pointer">Câmera: Órbita</button>
+      <button id="btn-toggle-tls" class="btn-control px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-cyan-400/35 text-cyan-200 font-semibold text-xs cursor-pointer lg:hidden">TLS</button>
+      <button id="btn-reset" class="btn-control px-3 py-1.5 rounded-xl bg-slate-800/70 hover:bg-rose-500/20 border border-slate-700 text-slate-300 font-semibold text-xs cursor-pointer">Reiniciar</button>
+    </div>
+  </footer>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================
+  // 1. CONFIGURAÇÃO GERAL, NPCS & GATES TLS
+  // =========================================================
+  const TEAM_CONFIG = [
+    { name: 'AZUL',      hex: '#22d3ee', color: 0x22d3ee, lane: -1.15 },
+    { name: 'LARANJA',   hex: '#fb923c', color: 0xfb923c, lane:  0.00 },
+    { name: 'VIOLETA',   hex: '#c084fc', color: 0xc084fc, lane:  1.15 },
+    { name: 'ESMERALDA', hex: '#34d399', color: 0x34d399, lane:  0.00, isFourth: true }
+  ];
+
+  const PART_DEFS = [
+    { key: 'legs',  label: 'Pernas', color: 0x38bdf8 },
+    { key: 'torso', label: 'Tronco', color: 0x34d399 },
+    { key: 'arms',  label: 'Braços', color: 0xfbbf24 },
+    { key: 'head',  label: 'Cabeça', color: 0xc084fc },
+    { key: 'hat',   label: 'Hat',    color: 0xf472b6 }
+  ];
+
+  const TLS_GATES = [
+    { t: 0.08, type: 'DV',           color: 0x22d3ee, issuer: "Let's Encrypt",   desc: 'Validação de domínio em trânsito' },
+    { t: 0.28, type: 'OV',           color: 0x818cf8, issuer: 'DigiCert OV',     desc: 'Identidade legal da organização' },
+    { t: 0.48, type: 'EV',           color: 0x34d399, issuer: 'Sectigo EV',      desc: 'Auditoria estendida corporativa' },
+    { t: 0.68, type: 'Wildcard/SAN', color: 0xc084fc, issuer: 'GlobalSign SAN',  desc: 'Múltiplos subdomínios seguros' },
+    { t: 0.88, type: 'ClientAuth',   color: 0xfbbf24, issuer: 'IoT Device CA',   desc: 'Autenticação mútua de dispositivo' }
+  ];
+
+  const state = {
+    paused: false,
+    speed: 1,
+    cameraMode: 'orbit', // 'orbit' ou 0..3
+    showMosaic: true,
+    showTrajLines: true,
+    trajFocus: 'all',
+    lofiOn: false,
+    score: 0,
+    flagsDelivered: 0,
+    samplesCollected: 0,
+    samplesRequiredForNPC4: 6,
+    npc4Status: 'AGUARDANDO MÉDIA', // 'AGUARDANDO MÉDIA' | 'ROTA PRONTA' | 'COLETANDO'
+    npc4Unlocked: false,
+    distHistory: [],
+    tlsLogs: []
+  };
+
+  // =========================================================
+  // 2. MOTOR DE ÁUDIO LO-FI PROCEDURAL (WEB AUDIO API)
+  // =========================================================
+  let audioCtx = null;
+  let lofiTimer = null;
+  let lofiStep = 0;
+  const LOFI_CHORDS = [
+    [220.00, 261.63, 329.63, 392.00], // Am7
+    [174.61, 220.00, 261.63, 329.63], // Fmaj7
+    [196.00, 246.94, 293.66, 349.23], // G7
+    [164.81, 196.00, 246.94, 293.66]  // Em7
+  ];
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+
+  function playLofiChord(chord) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(680, now);
+    filter.connect(ctx.destination);
+
+    chord.forEach(freq => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.025, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
+      osc.connect(gain);
+      gain.connect(filter);
+      osc.start(now);
+      osc.stop(now + 1.45);
+    });
+  }
+
+  function playChime(freq = 523.25) {
+    if (!state.lofiOn) return;
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.04, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+
+  function toggleLofi() {
+    state.lofiOn = !state.lofiOn;
+    const btn = document.getElementById('btn-lofi');
+    if (state.lofiOn) {
+      ensureAudio();
+      btn.textContent = '⏸ Lo-Fi: ON';
+      btn.classList.add('bg-emerald-500/20', 'border-emerald-400/40', 'text-emerald-200');
+      playLofiChord(LOFI_CHORDS[0]);
+      lofiTimer = setInterval(() => {
+        lofiStep = (lofiStep + 1) % LOFI_CHORDS.length;
+        playLofiChord(LOFI_CHORDS[lofiStep]);
+      }, 1900);
+    } else {
+      btn.textContent = '▶ Lo-Fi: OFF';
+      btn.classList.remove('bg-emerald-500/20', 'border-emerald-400/40', 'text-emerald-200');
+      clearInterval(lofiTimer);
+      lofiTimer = null;
+    }
+  }
+
+  // =========================================================
+  // 3. CENA THREE.JS & PISTA CIRCULAR FLUTUANTE
+  // =========================================================
+  const container = document.getElementById('canvas-container');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x060913);
+  scene.fog = new THREE.FogExp2(0x060913, 0.017);
+
+  const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 180);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xa5b4fc, 0x090d16, 0.9));
+  const sun = new THREE.DirectionalLight(0xe0e7ff, 1.15);
+  sun.position.set(16, 28, 18);
+  sun.castShadow = true;
+  scene.add(sun);
+
+  // Mesma curva circular suave do circuito
+  const up = new THREE.Vector3(0, 1, 0);
+  const curvePoints = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const r = 13.5 + Math.sin(a * 2) * 2.2 + Math.cos(a * 3) * 0.9;
+    const y = Math.sin(a * 2) * 0.65;
+    curvePoints.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+  }
+  const trackCurve = new THREE.CatmullRomCurve3(curvePoints, true, 'centripetal');
+  const trackWidth = 4.2;
+  const TRACK_HALF_SAFE = (trackWidth / 2) - 0.25;
+
+  function clampLaneOffset(lane) {
+    return Math.max(-TRACK_HALF_SAFE, Math.min(TRACK_HALF_SAFE, lane));
+  }
+
+  function getTrackPosition(t, laneOffset = 0, height = 0) {
+    const normT = ((t % 1) + 1) % 1;
+    const pt = trackCurve.getPointAt(normT);
+    const tangent = trackCurve.getTangentAt(normT).normalize();
+    const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
+    return {
+      pos: pt.clone().addScaledVector(right, laneOffset).add(new THREE.Vector3(0, height, 0)),
+      tangent
+    };
+  }
+
+  // Superfície principal da pista
+  const roadSegs = 160;
+  const roadPos = [];
+  const roadIdx = [];
+  for (let i = 0; i <= roadSegs; i++) {
+    const t = i / roadSegs;
+    const pt = trackCurve.getPointAt(t);
+    const tan = trackCurve.getTangentAt(t).normalize();
+    const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+    const L = pt.clone().addScaledVector(right, -trackWidth / 2);
+    const R = pt.clone().addScaledVector(right, trackWidth / 2);
+    roadPos.push(L.x, L.y, L.z, R.x, R.y, R.z);
+    if (i < roadSegs) {
+      const b = i * 2;
+      roadIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+    }
+  }
+  const roadGeo = new THREE.BufferGeometry();
+  roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
+  roadGeo.setIndex(roadIdx);
+  roadGeo.computeVertexNormals();
+  scene.add(new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({
+    color: 0x0f172a, roughness: 0.65, metalness: 0.28, side: THREE.DoubleSide
+  })));
+
+  // Bordas neon internas e externas da pista
+  for (const side of [-1, 1]) {
+    const pts = [];
+    for (let i = 0; i <= roadSegs; i++) {
+      const t = i / roadSegs;
+      pts.push(getTrackPosition(t, side * (trackWidth / 2 + 0.04), 0.05).pos);
+    }
+    scene.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: side === -1 ? 0x22d3ee : 0xc084fc, transparent: true, opacity: 0.6 })
+    ));
+  }
+
+  // Plataforma central segura onde o 4º NPC observa antes de entrar
+  const hubBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.4, 3.0, 0.4, 48),
+    new THREE.MeshStandardMaterial({ color: 0x0c1426, roughness: 0.5, metalness: 0.35 })
+  );
+  hubBase.position.y = -0.3;
+  scene.add(hubBase);
+
+  const hubRim = new THREE.Mesh(
+    new THREE.TorusGeometry(3.42, 0.035, 10, 64),
+    new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.4 })
+  );
+  hubRim.rotation.x = Math.PI / 2;
+  hubRim.position.y = -0.06;
+  scene.add(hubRim);
+
+  // =========================================================
+  // 4. MOSAICO DE TRIÂNGULOS [s][f][t][v] + ÂNCORAS & PONTEIROS
+  // =========================================================
+  const SECTORS = 12; // [s] 1..12
+  const LANES = 3;    // [f] 1..3
+  const TRIS_PER_CELL = 2; // [t] 1..2 (quad subdividido em 2 triângulos)
+  const fragments = []; // Lista estruturada de todos os triângulos do mosaico
+  const mosaicGroup = new THREE.Group();
+  scene.add(mosaicGroup);
+
+  const highlightGroup = new THREE.Group();
+  scene.add(highlightGroup);
+
+  const anchorPoints = [];
+  const edgeVertices = [];
+  const laneWidth = trackWidth / LANES;
+
+  for (let s = 0; s < SECTORS; s++) {
+    const t0 = s / SECTORS;
+    const t1 = (s + 1) / SECTORS;
+    for (let f = 0; f < LANES; f++) {
+      const l0 = -trackWidth / 2 + f * laneWidth + 0.03;
+      const l1 = -trackWidth / 2 + (f + 1) * laneWidth - 0.03;
+
+      const v00 = getTrackPosition(t0, l0, 0.04).pos;
+      const v10 = getTrackPosition(t1, l0, 0.04).pos;
+      const v11 = getTrackPosition(t1, l1, 0.04).pos;
+      const v01 = getTrackPosition(t0, l1, 0.04).pos;
+
+      // Triângulo 1: [v00, v10, v11] | Triângulo 2: [v00, v11, v01]
+      const tris = [
+        [v00, v10, v11],
+        [v00, v11, v01]
+      ];
+
+      for (let ti = 0; ti < TRIS_PER_CELL; ti++) {
+        const verts = tris[ti];
+        const vAnchorIdx = (ti === 0) ? 1 : 2;
+        const id = `[${s + 1}][${f + 1}][${ti + 1}][${vAnchorIdx}]`;
+        const centroid = new THREE.Vector3()
+          .add(verts[0]).add(verts[1]).add(verts[2]).multiplyScalar(1 / 3);
+
+        const frag = {
+          index: fragments.length,
+          s: s + 1, f: f + 1, tri: ti + 1, v: vAnchorIdx,
+          id,
+          tMid: (t0 + t1) / 2,
+          laneMid: (l0 + l1) / 2,
+          verts,
+          centroid,
+          anchor: verts[0]
+        };
+        fragments.push(frag);
+
+        // Bordas do triângulo no mosaico
+        edgeVertices.push(
+          verts[0].x, verts[0].y, verts[0].z, verts[1].x, verts[1].y, verts[1].z,
+          verts[1].x, verts[1].y, verts[1].z, verts[2].x, verts[2].y, verts[2].z,
+          verts[2].x, verts[2].y, verts[2].z, verts[0].x, verts[0].y, verts[0].z
+        );
+
+        // Nó de âncora (ponteiro) no vértice inicial de cada célula
+        if (ti === 0) {
+          anchorPoints.push(verts[0].x, verts[0].y + 0.02, verts[0].z);
+        }
+      }
+    }
+  }
+
+  // Linhas sutis do mosaico triangular
+  const mosaicEdgeGeo = new THREE.BufferGeometry();
+  mosaicEdgeGeo.setAttribute('position', new THREE.Float32BufferAttribute(edgeVertices, 3));
+  mosaicGroup.add(new THREE.LineSegments(
+    mosaicEdgeGeo,
+    new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22 })
+  ));
+
+  // Âncoras luminosas discretas nos vértices de referência
+  const anchorGeo = new THREE.BufferGeometry();
+  anchorGeo.setAttribute('position', new THREE.Float32BufferAttribute(anchorPoints, 3));
+  mosaicGroup.add(new THREE.Points(
+    anchorGeo,
+    new THREE.PointsMaterial({ color: 0x67e8f9, size: 0.16, transparent: true, opacity: 0.72 })
+  ));
+
+  // Pool de triângulos iluminados para destacar a rota ativa
+  const routeHighlightMat = new THREE.MeshBasicMaterial({
+    color: 0x34d399, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false
+  });
+  const routeHighlightPool = [];
+  for (let i = 0; i < 24; i++) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+    const m = new THREE.Mesh(g, routeHighlightMat);
+    m.visible = false;
+    highlightGroup.add(m);
+    routeHighlightPool.push({ mesh: m, geo: g });
+  }
+
+  function getFragmentAt(t, laneOffset) {
+    const normT = ((t % 1) + 1) % 1;
+    const s = Math.min(SECTORS, Math.floor(normT * SECTORS) + 1);
+    const clampedLane = clampLaneOffset(laneOffset);
+    const fFloat = (clampedLane + trackWidth / 2) / laneWidth;
+    const f = Math.max(1, Math.min(LANES, Math.floor(fFloat) + 1));
+    const cellLocalT = (normT * SECTORS) - (s - 1);
+    const tri = cellLocalT < 0.5 ? 1 : 2;
+    return fragments.find(fr => fr.s === s && fr.f === f && fr.tri === tri) || fragments[0];
+  }
+
+  function computeFragmentRoute(startFrag, endFrag, avoidNPCs = false) {
+    const route = [startFrag];
+    let curS = startFrag.s;
+    let curF = startFrag.f;
+    const targetS = endFrag.s;
+    const targetF = endFrag.f;
+
+    let fwd = (targetS - curS + SECTORS) % SECTORS;
+    let bwd = (curS - targetS + SECTORS) % SECTORS;
+    const stepS = fwd <= bwd ? 1 : -1;
+
+    let guard = 0;
+    while ((curS !== targetS || curF !== targetF) && guard < 18) {
+      guard++;
+      if (curS !== targetS) {
+        curS = ((curS - 1 + stepS + SECTORS) % SECTORS) + 1;
+      }
+      if (curF !== targetF) {
+        if (avoidNPCs) {
+          // 4º NPC escolhe a faixa mais livre no setor atual
+          let bestF = curF;
+          let minOcc = 999;
+          for (let candF = 1; candF <= LANES; candF++) {
+            const occ = npcs.slice(0, 3).filter(n => n.currentFrag && n.currentFrag.s === curS && n.currentFrag.f === candF).length;
+            if (occ < minOcc) { minOcc = occ; bestF = candF; }
+          }
+          curF = bestF;
+        } else {
+          curF += (targetF > curF ? 1 : -1);
+        }
+      }
+      const nextFrag = fragments.find(fr => fr.s === curS && fr.f === curF && fr.tri === 1);
+      if (nextFrag && nextFrag.id !== route[route.length - 1].id) route.push(nextFrag);
+    }
+    if (route[route.length - 1].id !== endFrag.id) route.push(endFrag);
+    return route;
+  }
+
+  function buildTrackAimPoints(tA, laneA, tB, laneB, segments = 22, height = 0.22) {
+    let deltaT = tB - tA;
+    if (deltaT > 0.5) deltaT -= 1;
+    if (deltaT < -0.5) deltaT += 1;
+    const safeA = clampLaneOffset(laneA);
+    const safeB = clampLaneOffset(laneB);
+    const pts = [];
+    for (let i = 0; i <= segments; i++) {
+      const f = i / segments;
+      pts.push(getTrackPosition(tA + deltaT * f, safeA + (safeB - safeA) * f, height).pos);
+    }
+    return pts;
+  }
+
+  document.getElementById('hud-frag-total').textContent = `${fragments.length} tri`;
+  document.getElementById('ui-anchor-count').textContent = String(anchorPoints.length / 3);
+
+  // =========================================================
+  // 5. GATES TLS & OBJETOS COLETÁVEIS
+  // =========================================================
+  TLS_GATES.forEach(g => {
+    const { pos, tangent } = getTrackPosition(g.t, 0, 0);
+    const grp = new THREE.Group();
+    grp.position.copy(pos);
+    grp.lookAt(pos.clone().add(tangent));
+    const arch = new THREE.Mesh(
+      new THREE.TorusGeometry(trackWidth * 0.54, 0.08, 10, 36, Math.PI),
+      new THREE.MeshStandardMaterial({ color: g.color, emissive: g.color, emissiveIntensity: 0.7 })
+    );
+    arch.position.y = 0.05;
+    grp.add(arch);
+    scene.add(grp);
+  });
+
+  const collectibles = [];
+  PART_DEFS.forEach((p, idx) => {
+    const t = 0.08 + idx * 0.19;
+    const lane = clampLaneOffset(((idx % 3) - 1) * 1.15);
+    const { pos } = getTrackPosition(t, lane, 0.65);
+    const mesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.28, 0),
+      new THREE.MeshStandardMaterial({ color: p.color, emissive: p.color, emissiveIntensity: 0.7 })
+    );
+    mesh.position.copy(pos);
+    scene.add(mesh);
+    collectibles.push({
+      type: 'part', partKey: p.key, partLabel: p.label, color: p.color,
+      t, lane, mesh, active: true, respawn: 0,
+      frag: getFragmentAt(t, lane)
+    });
+  });
+
+  for (let i = 0; i < 3; i++) {
+    const t = 0.2 + i * 0.28;
+    const lane = clampLaneOffset((i - 1) * 1.0);
+    const { pos } = getTrackPosition(t, lane, 0.85);
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.42, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.75 })
+    );
+    mesh.position.copy(pos);
+    scene.add(mesh);
+    collectibles.push({
+      type: 'flag', color: 0x34d399,
+      t, lane, mesh, active: true, respawn: 0,
+      frag: getFragmentAt(t, lane)
+    });
+  }
+
+  // =========================================================
+  // 6. OS 4 NPCS (3 ORIGINAIS + 4º ANALISTA ESMERALDA)
+  // =========================================================
+  const npcs = [];
+  const npcVisuals = [];
+
+  function createNPC(cfg, idx) {
+    const root = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.3, metalness: 0.35 });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), new THREE.MeshStandardMaterial({
+      color: cfg.color, emissive: cfg.color, emissiveIntensity: 0.8
+    }));
+    core.position.y = 0.65;
+    root.add(core);
+
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.22), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+    legs.position.y = 0.32; legs.visible = false; root.add(legs);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.32), mat);
+    torso.position.y = 0.96; torso.visible = false; root.add(torso);
+
+    const arms = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.16, 0.18), mat);
+    arms.position.y = 1.12; arms.visible = false; root.add(arms);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 12), new THREE.MeshStandardMaterial({ color: 0xf1d0b0 }));
+    head.position.y = 1.48; head.visible = false; root.add(head);
+
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.32, 12), mat);
+    hat.position.y = 1.82; hat.visible = false; root.add(hat);
+
+    scene.add(root);
+
+    // Linha tracejada de mira (dentro da pista)
+    const aimGeo = new THREE.BufferGeometry();
+    const aimLine = new THREE.Line(aimGeo, new THREE.LineDashedMaterial({
+      color: cfg.color, dashSize: 0.45, gapSize: 0.28, transparent: true, opacity: 0.9
+    }));
+    aimLine.visible = false;
+    scene.add(aimLine);
+
+    // Anel marcador pulsante no objeto alvo
+    const targetMarker = new THREE.Mesh(
+      new THREE.TorusGeometry(0.48, 0.04, 8, 24),
+      new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: 0.85 })
+    );
+    targetMarker.rotation.x = Math.PI / 2;
+    targetMarker.visible = false;
+    scene.add(targetMarker);
+
+    npcVisuals.push({ aimGeo, aimLine, targetMarker });
+
+    const startT = cfg.isFourth ? 0.0 : (0.02 + idx * 0.02);
+    return {
+      idx, name: cfg.name, hex: cfg.hex, color: cfg.color,
+      laneOffset: cfg.lane, isFourth: !!cfg.isFourth,
+      root, core, partsMeshes: { legs, torso, arms, head, hat },
+      parts: { legs: false, torso: false, arms: false, head: false, hat: false },
+      t: startT, laps: 0, score: 0, flags: 0, lastGateIdx: -1,
+      currentFrag: fragments[0], targetItem: null, routeFrags: []
+    };
+  }
+
+  TEAM_CONFIG.forEach((cfg, i) => npcs.push(createNPC(cfg, i)));
+
+  // =========================================================
+  // 7. LÓGICA DE COLETA, TLS & ATUALIZAÇÃO DA UI
+  // =========================================================
+  function logTLS(npc, gate) {
+    const time = new Date().toLocaleTimeString('pt-BR', { hour12: false });
+    state.tlsLogs.unshift({ time, npc: npc.name, hex: npc.hex, gate: gate.type, issuer: gate.issuer, desc: gate.desc });
+    if (state.tlsLogs.length > 6) state.tlsLogs.pop();
+    const feed = document.getElementById('tls-feed');
+    if (feed) {
+      feed.innerHTML = state.tlsLogs.map(l => `
+        <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800/90">
+          <div class="flex items-center justify-between">
+            <b style="color:${l.hex}">${l.npc} · ${l.gate}</b>
+            <span class="text-[9px] text-slate-500">${l.time}</span>
+          </div>
+          <div class="text-[9px] text-slate-400">${l.issuer} — ${l.desc}</div>
+        </div>
+      `).join('');
+    }
+  }
+
+  function findNextCollectible(npc) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const item of collectibles) {
+      if (!item.active) continue;
+      if (item.type === 'part' && npc.parts[item.partKey]) continue;
+      let dT = item.t - npc.t;
+      if (dT < 0) dT += 1;
+      if (dT < bestDist) {
+        bestDist = dT;
+        best = item;
+      }
+    }
+    return best;
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('opacity-0');
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.add('opacity-0'), 1900);
+  }
+
+  function updateHUD() {
+    document.getElementById('hud-score').textContent = `${state.score} pts`;
+    document.getElementById('hud-flags').textContent = state.flagsDelivered;
+    const maxLap = Math.min(3, Math.max(1, Math.max(...npcs.slice(0, 3).map(n => n.laps)) + 1));
+    document.getElementById('traj-cycle-badge').textContent = `Volta ${maxLap}/3`;
+    document.getElementById('ui-samples').textContent = `${Math.min(state.samplesCollected, state.samplesRequiredForNPC4)}/${state.samplesRequiredForNPC4}`;
+
+    const avgDist = state.distHistory.length
+      ? state.distHistory.reduce((a, b) => a + b, 0) / state.distHistory.length
+      : 0;
+    document.getElementById('ui-avg-dist').textContent = `${avgDist.toFixed(1)} m`;
+
+    const statusEl = document.getElementById('ui-npc4-status');
+    statusEl.textContent = state.npc4Status === 'COLETANDO' ? 'COLETANDO' : state.npc4Status === 'ROTA PRONTA' ? 'PRONTA' : 'AGUARDANDO';
+    statusEl.className = state.npc4Status === 'COLETANDO' ? 'text-emerald-400' : 'text-amber-300';
+
+    document.getElementById('hud-npcs').innerHTML = npcs.map(n => `
+      <div class="px-2 py-1 rounded-lg bg-slate-900/80 border border-slate-700/60 text-[10px] font-mono-code flex items-center gap-1.5">
+        <span class="w-1.5 h-1.5 rounded-full" style="background:${n.hex}"></span>
+        <span style="color:${n.hex}" class="font-bold">${n.name}</span>
+        <span class="text-slate-300">${n.score}</span>
+      </div>
+    `).join('');
+
+    // Atualiza sequência do NPC em foco no painel
+    const focusNpc = state.trajFocus === 'all' ? npcs[0] : (npcs[Number(state.trajFocus)] || npcs[0]);
+    document.getElementById('ui-cur-frag').textContent = focusNpc.currentFrag ? focusNpc.currentFrag.id : '--';
+    document.getElementById('ui-tgt-frag').textContent = focusNpc.targetItem ? focusNpc.targetItem.frag.id : '--';
+    document.getElementById('ui-route-seq').textContent = focusNpc.routeFrags.length
+      ? focusNpc.routeFrags.map(f => f.id).join(' → ')
+      : 'Aguardando alvo...';
+  }
+
+  function releaseNPC4() {
+    if (state.npc4Unlocked) return;
+    state.npc4Unlocked = true;
+    state.npc4Status = 'COLETANDO';
+    showToast('4º NPC (ESMERALDA) liberado com rota otimizada!');
+    playChime(659.25);
+    updateHUD();
+  }
+
+  // =========================================================
+  // 8. LOOP DE ANIMAÇÃO & CÂMERA
+  // =========================================================
+  const camState = { yaw: 0.6, pitch: 0.68, dist: 31, drag: false, lx: 0, ly: 0 };
+
+  function updateCamera(dt) {
+    if (typeof state.cameraMode === 'number') {
+      const target = npcs[state.cameraMode].root.position;
+      camera.position.lerp(new THREE.Vector3(target.x + 8, target.y + 6.5, target.z + 8), Math.min(1, dt * 4));
+      camera.lookAt(target);
+    } else {
+      if (!camState.drag) camState.yaw += dt * 0.08;
+      const cp = Math.cos(camState.pitch);
+      camera.position.set(
+        Math.sin(camState.yaw) * cp * camState.dist,
+        Math.sin(camState.pitch) * camState.dist,
+        Math.cos(camState.yaw) * cp * camState.dist
+      );
+      camera.lookAt(0, 0.4, 0);
+    }
+  }
+
+  renderer.domElement.addEventListener('pointerdown', e => { camState.drag = true; camState.lx = e.clientX; camState.ly = e.clientY; });
+  window.addEventListener('pointerup', () => camState.drag = false);
+  window.addEventListener('pointermove', e => {
+    if (!camState.drag || typeof state.cameraMode === 'number') return;
+    camState.yaw -= (e.clientX - camState.lx) * 0.006;
+    camState.pitch = Math.max(0.25, Math.min(1.3, camState.pitch + (e.clientY - camState.ly) * 0.005));
+    camState.lx = e.clientX; camState.ly = e.clientY;
+  });
+  renderer.domElement.addEventListener('wheel', e => {
+    camState.dist = Math.max(14, Math.min(50, camState.dist + e.deltaY * 0.02));
+  }, { passive: true });
+
+  let lastTime = performance.now();
+  let uiTimer = 0;
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const rawDt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    const dt = state.paused ? 0 : rawDt * state.speed;
+
+    // Respawn dos coletáveis
+    for (const item of collectibles) {
+      if (item.active) {
+        item.mesh.rotation.y += rawDt * 1.6;
+      } else if (dt > 0) {
+        item.respawn -= dt;
+        if (item.respawn <= 0) { item.active = true; item.mesh.visible = true; }
+      }
+    }
+
+    // Esconde pool de destaque de triângulos antes de recalcular o foco
+    routeHighlightPool.forEach(p => p.mesh.visible = false);
+
+    // Atualiza os 4 NPCs
+    for (const npc of npcs) {
+      if (npc.isFourth && !state.npc4Unlocked) {
+        // Espera em órbita segura no hub central observando os outros 3
+        const a = now * 0.0012;
+        npc.root.position.set(Math.cos(a) * 2.1, 0.05, Math.sin(a) * 2.1);
+        npc.root.lookAt(0, 0.5, 0);
+        npc.currentFrag = fragments[0];
+        npc.targetItem = findNextCollectible(npc);
+        npc.routeFrags = [];
+        npcVisuals[npc.idx].aimLine.visible = false;
+        npcVisuals[npc.idx].targetMarker.visible = false;
+        continue;
+      }
+
+      const speed = npc.isFourth ? 0.068 : (0.045 + (npc.parts.legs ? 0.015 : 0));
+      const prevT = npc.t;
+      if (dt > 0) npc.t = (npc.t + speed * dt) % 1;
+      if (npc.t < prevT) npc.laps++;
+
+      const next = findNextCollectible(npc);
+      npc.targetItem = next;
+      npc.currentFrag = getFragmentAt(npc.t, npc.laneOffset);
+
+      if (next) {
+        // 4º NPC ajusta lateralmente para faixa menos congestionada
+        if (npc.isFourth) {
+          const desiredLane = clampLaneOffset(next.lane);
+          npc.laneOffset += (desiredLane - npc.laneOffset) * Math.min(1, rawDt * 3.5);
+        }
+        npc.routeFrags = computeFragmentRoute(npc.currentFrag, next.frag, npc.isFourth);
+      } else {
+        npc.routeFrags = [];
+      }
+
+      const { pos, tangent } = getTrackPosition(npc.t, npc.laneOffset, 0);
+      npc.root.position.copy(pos);
+      npc.root.lookAt(pos.clone().add(tangent));
+
+      // Checa Gates TLS
+      TLS_GATES.forEach((g, gIdx) => {
+        if (Math.abs(npc.t - g.t) < 0.012 && npc.lastGateIdx !== gIdx) {
+          npc.lastGateIdx = gIdx;
+          logTLS(npc, g);
+        }
+      });
+
+      // Checa coleta
+      if (next && dt > 0 && npc.root.position.distanceTo(next.mesh.position) < 1.35) {
+        next.active = false;
+        next.mesh.visible = false;
+        next.respawn = 7;
+        const pts = next.type === 'flag' ? 120 : 50;
+        npc.score += pts;
+        state.score += pts;
+        if (next.type === 'flag') { npc.flags++; state.flagsDelivered++; playChime(783.99); }
+        else {
+          npc.parts[next.partKey] = true;
+          npc.partsMeshes[next.partKey].visible = true;
+          if (next.partKey === 'torso') npc.core.scale.setScalar(0.5);
+          playChime(523.25);
+        }
+
+        if (!npc.isFourth) {
+          state.samplesCollected++;
+          state.distHistory.push(npc.routeFrags.length * 2.1);
+          if (state.samplesCollected >= state.samplesRequiredForNPC4 && !state.npc4Unlocked) {
+            releaseNPC4();
+          }
+        }
+      }
+
+      // Renderiza linha tracejada de mira & marcador
+      const vis = npcVisuals[npc.idx];
+      const isFocused = state.showTrajLines && (state.trajFocus === 'all' || Number(state.trajFocus) === npc.idx);
+      if (next && isFocused) {
+        const pts = buildTrackAimPoints(npc.t, npc.laneOffset, next.t, next.lane, 22, 0.22);
+        vis.aimGeo.setFromPoints(pts);
+        vis.aimLine.computeLineDistances();
+        vis.aimLine.visible = true;
+        vis.targetMarker.position.copy(getTrackPosition(next.t, clampLaneOffset(next.lane), 0.1).pos);
+        vis.targetMarker.scale.setScalar(1 + Math.sin(now * 0.008 + npc.idx) * 0.15);
+        vis.targetMarker.visible = true;
+      } else {
+        vis.aimLine.visible = false;
+        vis.targetMarker.visible = false;
+      }
+    }
+
+    // Destaca no mosaico os triângulos da rota do NPC em foco
+    const focusNpc = state.trajFocus === 'all' ? npcs[0] : (npcs[Number(state.trajFocus)] || npcs[0]);
+    if (state.showMosaic && focusNpc && focusNpc.routeFrags.length) {
+      routeHighlightMat.color.setHex(focusNpc.color);
+      focusNpc.routeFrags.slice(0, routeHighlightPool.length).forEach((fr, idx) => {
+        const slot = routeHighlightPool[idx];
+        const arr = slot.geo.attributes.position.array;
+        arr[0] = fr.verts[0].x; arr[1] = fr.verts[0].y + 0.04; arr[2] = fr.verts[0].z;
+        arr[3] = fr.verts[1].x; arr[4] = fr.verts[1].y + 0.04; arr[5] = fr.verts[1].z;
+        arr[6] = fr.verts[2].x; arr[7] = fr.verts[2].y + 0.04; arr[8] = fr.verts[2].z;
+        slot.geo.attributes.position.needsUpdate = true;
+        slot.mesh.visible = true;
+      });
+    }
+
+    uiTimer += rawDt;
+    if (uiTimer >= 0.2) { updateHUD(); uiTimer = 0; }
+
+    updateCamera(rawDt);
+    renderer.render(scene, camera);
+  }
+
+  // Event Listeners
+  document.getElementById('btn-mosaic').onclick = () => {
+    state.showMosaic = !state.showMosaic;
+    mosaicGroup.visible = state.showMosaic;
+    highlightGroup.visible = state.showMosaic;
+    document.getElementById('btn-mosaic').textContent = `Mosaico: ${state.showMosaic ? 'ON' : 'OFF'}`;
+  };
+  document.getElementById('btn-lofi').onclick = toggleLofi;
+  document.getElementById('btn-toggle-lines').onclick = () => {
+    state.showTrajLines = !state.showTrajLines;
+    document.getElementById('btn-toggle-lines').textContent = `Mira: ${state.showTrajLines ? 'ON' : 'OFF'}`;
+  };
+  document.getElementById('btn-release-npc4').onclick = releaseNPC4;
+  document.getElementById('btn-pause').onclick = () => {
+    state.paused = !state.paused;
+    document.getElementById('btn-pause').textContent = state.paused ? 'Continuar' : 'Pausar';
+  };
+  document.getElementById('btn-speed').onclick = () => {
+    state.speed = state.speed === 1 ? 2 : state.speed === 2 ? 3 : 1;
+    document.getElementById('btn-speed').textContent = `${state.speed}x`;
+  };
+  document.getElementById('btn-orbit').onclick = () => {
+    if (state.cameraMode === 'orbit') state.cameraMode = 0;
+    else if (state.cameraMode < 3) state.cameraMode++;
+    else state.cameraMode = 'orbit';
+    document.getElementById('btn-orbit').textContent =
+      state.cameraMode === 'orbit' ? 'Câmera: Órbita' : `Câmera: ${npcs[state.cameraMode].name}`;
+  };
+  document.getElementById('btn-toggle-tls').onclick = () => {
+    document.getElementById('panel-tls').classList.toggle('hidden');
+  };
+  document.getElementById('btn-reset').onclick = () => {
+    state.score = 0; state.flagsDelivered = 0; state.samplesCollected = 0;
+    state.npc4Unlocked = false; state.npc4Status = 'AGUARDANDO MÉDIA'; state.distHistory = [];
+    npcs.forEach((n, i) => {
+      n.score = 0; n.flags = 0; n.laps = 0; n.t = n.isFourth ? 0 : 0.02 + i * 0.02;
+      Object.keys(n.parts).forEach(k => { n.parts[k] = false; n.partsMeshes[k].visible = false; });
+      n.core.scale.setScalar(1);
+    });
+    collectibles.forEach(c => { c.active = true; c.mesh.visible = true; });
+    showToast('Expedição reiniciada!');
+    updateHUD();
+  };
+
+  document.querySelectorAll('#focus-buttons button').forEach(btn => {
+    btn.onclick = () => {
+      state.trajFocus = btn.dataset.focus;
+      document.querySelectorAll('#focus-buttons button').forEach(b => {
+        b.classList.toggle('bg-cyan-500/25', b === btn);
+        b.classList.toggle('border-cyan-400/40', b === btn);
+        b.classList.toggle('bg-slate-800/80', b !== btn);
+      });
+      updateHUD();
+    };
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  window.onload = () => {
+    updateHUD();
+    requestAnimationFrame(animate);
+  };
+})();
+</script>
+</body>
+</html>
