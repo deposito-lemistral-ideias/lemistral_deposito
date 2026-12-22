@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Assistente de NPC — Simulação Local</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: 'Trebuchet MS', Verdana, sans-serif;
+      background: #0b1020;
+      color: #e8ecf5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background: radial-gradient(circle at top, #17223f, #0b1020 65%);
+    }
+
+    main {
+      width: min(760px, 100%);
+      margin: 0 auto;
+      padding: 18px;
+    }
+
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow {
+      color: #67e8f9;
+      font-size: .7rem;
+      font-weight: bold;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2 {
+      margin: 6px 0;
+      color: #ffd76a;
+    }
+
+    h1 {
+      font-size: 1.35rem;
+    }
+
+    h2 {
+      font-size: 1rem;
+    }
+
+    p {
+      margin: 6px 0;
+      color: #b7c3dc;
+      font-size: .82rem;
+      line-height: 1.45;
+    }
+
+    .badge {
+      flex: 0 0 auto;
+      padding: 6px 9px;
+      border: 1px solid #2c3a63;
+      border-radius: 999px;
+      color: #8fa0c5;
+      font-size: .68rem;
+      white-space: nowrap;
+    }
+
+    .card {
+      margin-bottom: 12px;
+      padding: 13px;
+      border: 1px solid #2c3a63;
+      border-radius: 12px;
+      background: rgba(20, 27, 51, .94);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
+    }
+
+    .context-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+      margin-top: 10px;
+    }
+
+    .context-item {
+      padding: 8px;
+      border-radius: 8px;
+      background: #0b1020;
+    }
+
+    dt {
+      color: #8fa0c5;
+      font-size: .68rem;
+      text-transform: uppercase;
+    }
+
+    dd {
+      margin: 3px 0 0;
+      color: #e8ecf5;
+      font-size: .82rem;
+      font-weight: bold;
+    }
+
+    .suggestions {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .suggestion {
+      display: grid;
+      gap: 4px;
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #2c3a63;
+      border-radius: 9px;
+      background: #0b1020;
+      color: #e8ecf5;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .suggestion:hover,
+    .suggestion:focus-visible,
+    .suggestion.selected {
+      border-color: #ffd76a;
+      outline: none;
+    }
+
+    .suggestion.selected {
+      background: #241f16;
+    }
+
+    .suggestion strong {
+      color: #ffd76a;
+      font-size: .82rem;
+    }
+
+    .suggestion small {
+      color: #b7c3dc;
+      font-size: .74rem;
+    }
+
+    .tag {
+      color: #67e8f9;
+      font-size: .66rem;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .controls label {
+      display: flex;
+      flex: 1 1 240px;
+      align-items: center;
+      gap: 7px;
+      color: #b7c3dc;
+      font-size: .76rem;
+    }
+
+    button.action {
+      padding: 8px 11px;
+      border: 1px solid #ffd76a;
+      border-radius: 8px;
+      background: #ffd76a;
+      color: #3a2a00;
+      font: inherit;
+      font-size: .76rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.action.secondary {
+      border-color: #2c3a63;
+      background: #141b33;
+      color: #e8ecf5;
+    }
+
+    button.action:disabled {
+      cursor: not-allowed;
+      opacity: .45;
+    }
+
+    #actionLog {
+      min-height: 42px;
+      margin-top: 12px;
+      padding: 10px;
+      border-left: 3px solid #67e8f9;
+      background: #0b1020;
+      color: #b7c3dc;
+      font-size: .78rem;
+      line-height: 1.4;
+    }
+
+    footer {
+      margin-top: 12px;
+      color: #8fa0c5;
+      font-size: .7rem;
+      text-align: center;
+    }
+
+    @media (max-width: 520px) {
+      header {
+        flex-direction: column;
+      }
+
+      .context-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <div class="eyebrow">PROTÓTIPO LOCAL</div>
+        <h1>Assistente de NPC</h1>
+        <p>Leitura de contexto e sugestões para um personagem não jogável.</p>
+      </div>
+      <span class="badge">Sem controle do player</span>
+    </header>
+
+    <section class="card" aria-labelledby="context-title">
+      <h2 id="context-title">Leitura atual · <span id="scenarioName">Distância do grupo</span></h2>
+      <dl class="context-grid">
+        <div class="context-item">
+          <dt>NPC</dt>
+          <dd>AZUL</dd>
+        </div>
+        <div class="context-item">
+          <dt>Distância</dt>
+          <dd id="contextDistance">7 m</dd>
+        </div>
+        <div class="context-item">
+          <dt>Porta</dt>
+          <dd id="contextDoor">aberta</dd>
+        </div>
+        <div class="context-item">
+          <dt>Item</dt>
+          <dd id="contextItem">não visível</dd>
+        </div>
+        <div class="context-item">
+          <dt>Vida do NPC</dt>
+          <dd id="contextHealth">90%</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="suggestions-title">
+      <h2 id="suggestions-title">Orientações automáticas</h2>
+      <div class="suggestions" id="suggestionsList"></div>
+    </section>
+
+    <section class="card" aria-label="Controles da simulação">
+      <div class="controls">
+        <label>
+          <input id="autoNpc" type="checkbox">
+          Autorizar ação automática limitada do NPC
+        </label>
+        <button class="action secondary" id="nextBtn" type="button">Nova leitura</button>
+        <button class="action" id="applyBtn" type="button" disabled>Avaliar no NPC</button>
+      </div>
+      <div id="actionLog" role="status" aria-live="polite">Selecione uma orientação para avaliar no NPC simulado.</div>
+    </section>
+
+    <footer>Simulação local · nunca controla o avatar do jogador(a) · ações sensíveis exigem confirmação</footer>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const scenarios = [
+        {
+          name: 'Distância do grupo',
+          distance: 7,
+          door: 'aberta',
+          item: 'não visível',
+          health: 90,
+          suggestions: [
+            { title: 'Seguir o player', detail: 'Aproximar para 2–3 metros', requiresConfirmation: false },
+            { title: 'Manter observação', detail: 'Aguardar um novo sinal', requiresConfirmation: false }
+          ]
+        },
+        {
+          name: 'Porta obstruindo a passagem',
+          distance: 2,
+          door: 'fechada',
+          item: 'não visível',
+          health: 75,
+          suggestions: [
+            { title: 'Esperar na porta', detail: 'Não forçar a passagem', requiresConfirmation: false },
+            { title: 'Avisar o player', detail: 'Sinalizar a obstrução', requiresConfirmation: false }
+          ]
+        },
+        {
+          name: 'Item próximo do NPC',
+          distance: 3,
+          door: 'aberta',
+          item: 'visível',
+          health: 80,
+          suggestions: [
+            { title: 'Coletar item', detail: 'Requer confirmação do player', requiresConfirmation: true },
+            { title: 'Marcar item no mapa', detail: 'Apenas registrar localmente', requiresConfirmation: false }
+          ]
+        },
+        {
+          name: 'Vida baixa do NPC',
+          distance: 2,
+          door: 'aberta',
+          item: 'não visível',
+          health: 25,
+          suggestions: [
+            { title: 'Usar item de cura', detail: 'Requer confirmação explícita', requiresConfirmation: true },
+            { title: 'Recuar para segurança', detail: 'Manter distância do perigo', requiresConfirmation: false }
+          ]
+        }
+      ];
+
+      const elements = {
+        scenarioName: document.getElementById('scenarioName'),
+        distance: document.getElementById('contextDistance'),
+        door: document.getElementById('contextDoor'),
+        item: document.getElementById('contextItem'),
+        health: document.getElementById('contextHealth'),
+        suggestions: document.getElementById('suggestionsList'),
+        autoNpc: document.getElementById('autoNpc'),
+        next: document.getElementById('nextBtn'),
+        apply: document.getElementById('applyBtn'),
+        log: document.getElementById('actionLog')
+      };
+
+      let scenarioIndex = 0;
+      let selectedIndex = -1;
+
+      function showScenario(index) {
+        scenarioIndex = (index + scenarios.length) % scenarios.length;
+        selectedIndex = -1;
+        const scenario = scenarios[scenarioIndex];
+        elements.scenarioName.textContent = scenario.name;
+        elements.distance.textContent = `${scenario.distance} m`;
+        elements.door.textContent = scenario.door;
+        elements.item.textContent = scenario.item;
+        elements.health.textContent = `${scenario.health}%`;
+        elements.suggestions.replaceChildren();
+        elements.apply.disabled = true;
+        elements.log.textContent = 'Selecione uma orientação para avaliar no NPC simulado.';
+
+        scenario.suggestions.forEach((suggestion, suggestionIndex) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'suggestion';
+
+          const title = document.createElement('strong');
+          title.textContent = suggestion.title;
+          const detail = document.createElement('small');
+          detail.textContent = suggestion.detail;
+          const tag = document.createElement('span');
+          tag.className = 'tag';
+          tag.textContent = suggestion.requiresConfirmation ? 'Requer confirmação' : 'Pode ser automático';
+
+          button.append(title, detail, tag);
+          button.addEventListener('click', () => selectSuggestion(suggestionIndex));
+          elements.suggestions.append(button);
+        });
+      }
+
+      function selectSuggestion(index) {
+        selectedIndex = index;
+        Array.from(elements.suggestions.children).forEach((button, buttonIndex) => {
+          button.classList.toggle('selected', buttonIndex === index);
+        });
+        elements.apply.disabled = false;
+      }
+
+      elements.next.addEventListener('click', () => showScenario(scenarioIndex + 1));
+      elements.apply.addEventListener('click', () => {
+        if (selectedIndex < 0) return;
+        const suggestion = scenarios[scenarioIndex].suggestions[selectedIndex];
+        if (suggestion.requiresConfirmation) {
+          elements.log.textContent = `Bloqueio de segurança: “${suggestion.title}” requer confirmação do player.`;
+          return;
+        }
+        if (elements.autoNpc.checked) {
+          elements.log.textContent = `Ação limitada executada no NPC simulado: ${suggestion.title}.`;
+        } else {
+          elements.log.textContent = `Sugestão registrada: ${suggestion.title}. Nenhuma ação automática autorizada.`;
+        }
+      });
+      elements.autoNpc.addEventListener('change', () => {
+        elements.log.textContent = elements.autoNpc.checked
+          ? 'Automação limitada autorizada apenas para ações sem confirmação obrigatória.'
+          : 'Automação desativada. Apenas sugestões.';
+      });
+
+      showScenario(0);
+      setInterval(() => showScenario(scenarioIndex + 1), 7000);
+    })();
+  </script>
+</body>
+</html>

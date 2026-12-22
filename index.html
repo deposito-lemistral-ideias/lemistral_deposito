@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Jogos 3D — Labirinto e Expedições</title>
+  <title>Labirinto Freeware + Assistente de NPCs</title>
   <style>
     :root {
       color-scheme: dark;
@@ -30,179 +30,195 @@
       background: #0b1020;
     }
 
-    .main-menu {
+    header {
       flex: 0 0 auto;
-      background: rgba(20, 27, 51, 0.98);
-      border-bottom: 2px solid #2c3a63;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-      z-index: 10;
+      border-bottom: 1px solid #2c3a63;
+      background: rgba(20, 27, 51, .98);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+      z-index: 2;
     }
 
-    .menu-content {
+    .header-content {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 18px;
       width: 100%;
-      max-width: 1200px;
+      max-width: 1600px;
       margin: 0 auto;
-      padding: 12px 18px;
+      padding: 14px 18px;
     }
 
-    .menu-title {
-      color: #ffd76a;
-      font-size: 1.1rem;
+    .eyebrow {
+      color: #67e8f9;
+      font-size: .68rem;
       font-weight: bold;
+      letter-spacing: .15em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 5px 0;
+      color: #ffd76a;
+      font-size: 1.25rem;
+    }
+
+    .header-copy p {
+      margin: 0;
+      color: #8fa0c5;
+      font-size: .76rem;
+    }
+
+    .legacy-links {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 7px;
+    }
+
+    .legacy-links a {
+      padding: 6px 8px;
+      border: 1px solid #2c3a63;
+      border-radius: 7px;
+      color: #b7c3dc;
+      font-size: .68rem;
+      text-decoration: none;
       white-space: nowrap;
     }
 
-    .menu-links {
-      display: flex;
-      flex-direction: row;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-
-    .menu-links button {
-      border: 1px solid #2c3a63;
-      border-radius: 8px;
-      padding: 8px 12px;
-      background: #0b1020;
-      color: #e8ecf5;
-      font: inherit;
-      font-size: 0.85rem;
-      cursor: pointer;
-      transition: border-color 0.2s, background 0.2s, color 0.2s;
-    }
-
-    .menu-links button:hover,
-    .menu-links button:focus-visible {
+    .legacy-links a:hover,
+    .legacy-links a:focus-visible {
       border-color: #ffd76a;
+      color: #ffd76a;
       outline: none;
     }
 
-    .menu-links button[aria-pressed='true'] {
-      border-color: #ffd76a;
-      background: #ffd76a;
-      color: #3a2a00;
-      font-weight: bold;
-    }
-
-    .frames {
-      position: relative;
+    main {
+      display: grid;
       flex: 1 1 auto;
-      min-height: 0;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
       width: 100%;
+      max-width: 1600px;
+      min-height: 0;
+      margin: 0 auto;
+      padding: 12px;
     }
 
-    .game-frame {
+    .frame-panel {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      border: 1px solid #2c3a63;
+      border-radius: 12px;
+      background: #141b33;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+    }
+
+    .frame-header {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-bottom: 1px solid #2c3a63;
+      background: #141b33;
+    }
+
+    .frame-header h2 {
+      margin: 0;
+      color: #ffd76a;
+      font-size: .82rem;
+    }
+
+    .frame-header span {
+      color: #8fa0c5;
+      font-size: .66rem;
+      text-align: right;
+    }
+
+    iframe {
       display: block;
+      flex: 1 1 auto;
       width: 100%;
       height: 100%;
+      min-height: 0;
       border: 0;
       background: #0b1020;
     }
 
-    .game-frame[hidden] {
-      display: none;
-    }
+    @media (max-width: 900px) {
+      body {
+        overflow: auto;
+      }
 
-    @media (max-width: 700px) {
-      .menu-content {
+      .header-content {
         align-items: flex-start;
         flex-direction: column;
-        gap: 10px;
-        padding: 10px 12px;
       }
 
-      .menu-links {
+      .legacy-links {
         justify-content: flex-start;
-        width: 100%;
       }
 
-      .menu-links button {
-        flex: 1 1 30%;
-        padding: 8px 6px;
-        font-size: 0.78rem;
+      main {
+        grid-template-columns: 1fr;
+        grid-template-rows: repeat(2, minmax(70vh, auto));
+      }
+
+      .frame-panel {
+        min-height: 70vh;
       }
     }
   </style>
 </head>
 <body>
-  <header class="main-menu">
-    <div class="menu-content">
-      <div class="menu-title">Jogos 3D</div>
-      <nav class="menu-links" aria-label="Selecionar jogo">
-        <button type="button" data-frame="frame-labirinto" aria-controls="frame-labirinto" aria-pressed="true">
-          Labirinto
-        </button>
-        <button type="button" data-frame="frame-expedicao-tls" aria-controls="frame-expedicao-tls" aria-pressed="false">
-          Expedição TLS
-        </button>
-        <button type="button" data-frame="frame-expedicao-mosaico" aria-controls="frame-expedicao-mosaico" aria-pressed="false">
-          Expedição Mosaico
-        </button>
+  <header>
+    <div class="header-content">
+      <div class="header-copy">
+        <div class="eyebrow">PROTÓTIPO AGREGADOR</div>
+        <h1>Labirinto Freeware + Assistente de NPCs</h1>
+        <p>O jogo idle e a leitura de contexto para NPCs funcionando lado a lado.</p>
+      </div>
+      <nav class="legacy-links" aria-label="Outros protótipos">
+        <a href="jogos/labirinto-sistemico.html" target="_blank" rel="noopener noreferrer">Original</a>
+        <a href="jogos/labirinto-sistemico-refinado.html" target="_blank" rel="noopener noreferrer">Refinada</a>
+        <a href="jogos/c%C3%B3dices-3d-labirinto-de-eletrozerax-webgl.html" target="_blank" rel="noopener noreferrer">Quiz GitHub</a>
+        <a href="jogos/expedi_o_tri_dica_lo_fi_certificados_tls.html" target="_blank" rel="noopener noreferrer">Expedição TLS</a>
+        <a href="jogos/expedi_o_tri_dica_lo_fi_mosaico_s_f_t_v_4_npc.html" target="_blank" rel="noopener noreferrer">Expedição Mosaico</a>
       </nav>
     </div>
   </header>
 
-  <main class="frames">
-    <iframe
-      id="frame-labirinto"
-      class="game-frame"
-      src="jogos/c%C3%B3dices-3d-labirinto-de-eletrozerax-webgl.html"
-      title="Labirinto de Eletrozerax"
-      allow="autoplay; fullscreen"
-      allowfullscreen
-    ></iframe>
-    <iframe
-      id="frame-expedicao-tls"
-      class="game-frame"
-      src="jogos/expedi_o_tri_dica_lo_fi_certificados_tls.html"
-      title="Expedição Triádica — Certificados TLS"
-      allow="autoplay; fullscreen"
-      allowfullscreen
-      hidden
-    ></iframe>
-    <iframe
-      id="frame-expedicao-mosaico"
-      class="game-frame"
-      src="jogos/expedi_o_tri_dica_lo_fi_mosaico_s_f_t_v_4_npc.html"
-      title="Expedição Triádica — Mosaico e TLS"
-      allow="autoplay; fullscreen"
-      allowfullscreen
-      hidden
-    ></iframe>
+  <main>
+    <section class="frame-panel" aria-labelledby="game-frame-title">
+      <div class="frame-header">
+        <h2 id="game-frame-title">Frame 1 · Jogo freeware</h2>
+        <span>idle automático · loop infinito</span>
+      </div>
+      <iframe
+        id="frame-jogo"
+        src="jogos/labirinto-sistemico-idle.html"
+        title="Labirinto Sistêmico Idle — jogo freeware"
+        allow="autoplay; fullscreen"
+        allowfullscreen
+      ></iframe>
+    </section>
+
+    <section class="frame-panel" aria-labelledby="assistant-frame-title">
+      <div class="frame-header">
+        <h2 id="assistant-frame-title">Frame 2 · Assistente de NPC</h2>
+        <span>simulação local · sugestões e limites</span>
+      </div>
+      <iframe
+        id="frame-assistente"
+        src="jogos/assistente-npc.html"
+        title="Assistente simples de contexto e orientação para NPC"
+      ></iframe>
+    </section>
   </main>
-
-  <script>
-    const menuButtons = Array.from(document.querySelectorAll('[data-frame]'));
-    const gameFrames = Array.from(document.querySelectorAll('.game-frame'));
-
-    function showFrame(frameId) {
-      gameFrames.forEach(frame => {
-        frame.hidden = frame.id !== frameId;
-      });
-
-      menuButtons.forEach(button => {
-        button.setAttribute('aria-pressed', String(button.dataset.frame === frameId));
-      });
-
-      const activeFrame = document.getElementById(frameId);
-      if (activeFrame && activeFrame.contentWindow) {
-        try {
-          activeFrame.contentWindow.dispatchEvent(new Event('resize'));
-        } catch (error) {
-        }
-      }
-    }
-
-    menuButtons.forEach(button => {
-      button.addEventListener('click', () => showFrame(button.dataset.frame));
-    });
-
-    showFrame('frame-labirinto');
-  </script>
 </body>
 </html>
