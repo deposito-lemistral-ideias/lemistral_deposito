@@ -318,7 +318,7 @@
     <p>O Three.js não carregou. Verifique a conexão com o CDN e recarregue este arquivo.</p>
   </section>
 
-  <div class="hud-card" id="help">Modo idle automático · freeware · nenhum clique necessário · controles opcionais: WASD, V e P</div>
+  <div class="hud-card" id="help">Modo idle automático · freeware · visão total automática · controles opcionais: WASD, V e P</div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script>
@@ -398,6 +398,7 @@
       const itemGroup = new THREE.Group();
       const npcGroup = new THREE.Group();
       scene.add(mazeGroup, circuitGroup, itemGroup, npcGroup);
+      const outlineRaycaster = new THREE.Raycaster();
 
       let grid = [];
       let walls = [];
@@ -654,6 +655,28 @@
         return sprite;
       }
 
+      function createOutline(color) {
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(0.72, 1.35, 0.52),
+          new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.88, depthTest: false, depthWrite: false })
+        );
+        body.position.y = 0.72;
+        body.renderOrder = 999;
+        group.add(body);
+
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.55, 0.035, 8, 24),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.08;
+        ring.renderOrder = 999;
+        group.add(ring);
+        group.visible = false;
+        return group;
+      }
+
       function createNPC(definition, index) {
         const root = new THREE.Group();
         const material = new THREE.MeshStandardMaterial({ color: definition.color, roughness: 0.3, metalness: 0.35 });
@@ -688,6 +711,8 @@
         const label = makeLabel(definition.name, definition.css);
         label.position.y = 1.72;
         root.add(label);
+        const outline = createOutline(definition.color);
+        root.add(outline);
 
         const aimGeometry = new THREE.BufferGeometry();
         const aimLine = new THREE.Line(
@@ -707,6 +732,7 @@
           zone: definition.zone,
           root,
           ring,
+          outline,
           aimLine,
           progress: index * 0.25,
           speed: 0.012 + index * 0.001,
@@ -825,6 +851,9 @@
         );
         playerHead.position.y = 1.18;
         playerMesh.add(playerHead);
+        const playerOutline = createOutline(0xffd76a);
+        playerMesh.add(playerOutline);
+        playerMesh.userData.outline = playerOutline;
         playerMesh.visible = false;
         npcGroup.add(playerMesh);
 
@@ -845,14 +874,16 @@
       function updateHUD() {
         hudItems.textContent = `${collected}/${TOTAL_ITEMS}`;
         hudLevel.textContent = `${level}/3`;
-        hudCamera.textContent = phase === 'intro' ? 'Introdução' : cameraMode === 'first' ? '1ª pessoa' : '3ª pessoa';
+        const cameraLabel = cameraMode === 'first' ? '1ª pessoa' : cameraMode === 'third' ? '3ª pessoa' : 'Visão total';
+        hudCamera.textContent = phase === 'intro' ? 'Introdução' : cameraLabel;
         const playerCell = worldToCell(player.x, player.z);
         hudZone.textContent = phase === 'intro' ? 'Apresentação' : ZONES[zoneForCell(playerCell.x, playerCell.y)].name;
         hudNpcs.innerHTML = npcs.map(npc => `<span style="color:${npc.css}">${npc.name} ${npc.collected}/${ITEMS_PER_NPC}${npc.idle ? ' · idle' : ''}</span>`).join('');
       }
 
       function updateCameraButton() {
-        cameraBtn.textContent = cameraMode === 'first' ? 'Câmera: 1ª pessoa' : 'Câmera: 3ª pessoa';
+        const label = cameraMode === 'first' ? 'Câmera: 1ª pessoa' : cameraMode === 'third' ? 'Câmera: 3ª pessoa' : 'Câmera: visão total';
+        cameraBtn.textContent = label;
       }
 
       function firstPose() {
@@ -871,8 +902,25 @@
         };
       }
 
+      function overviewPose() {
+        const distance = SIZE * CELL * (camera.aspect < 1 ? 1.25 : 0.95);
+        return {
+          position: new THREE.Vector3(0, distance, distance),
+          target: new THREE.Vector3(0, 0, 0)
+        };
+      }
+
       function desiredPose() {
-        return cameraMode === 'first' ? firstPose() : thirdPose();
+        if (cameraMode === 'first') return firstPose();
+        if (cameraMode === 'third') return thirdPose();
+        return overviewPose();
+      }
+
+      function cycleCamera() {
+        if (phase !== 'playing') return;
+        const modes = ['first', 'third', 'overview'];
+        const nextIndex = (modes.indexOf(cameraMode) + 1) % modes.length;
+        changeCamera(modes[nextIndex]);
       }
 
       function changeCamera(mode) {
@@ -880,11 +928,17 @@
         cameraFrom = { position: camera.position.clone(), target: cameraTarget.clone() };
         cameraMode = mode;
         cameraTransition = 0;
+        cameraTimer = 0;
         autoCameraDone = true;
-        playerMesh.visible = mode === 'third';
+        playerMesh.visible = mode !== 'first';
         updateCameraButton();
         updateHUD();
-        showToast(mode === 'third' ? 'Terceira pessoa · circuito em foco distante' : 'Primeira pessoa · exploração do labirinto');
+        const messages = {
+          first: 'Primeira pessoa · exploração do labirinto',
+          third: 'Terceira pessoa · circuito em foco distante',
+          overview: 'Visão total · contexto completo do labirinto'
+        };
+        showToast(messages[mode] || 'Câmera alterada');
       }
 
       function updateCamera(dt) {
@@ -899,6 +953,38 @@
           cameraTarget.copy(desired.target);
         }
         camera.lookAt(cameraTarget);
+      }
+
+      function isOccluded(target, visibleWalls) {
+        const direction = target.clone().sub(camera.position);
+        const distance = direction.length();
+        if (distance < 0.2) return false;
+        outlineRaycaster.set(camera.position, direction.normalize());
+        outlineRaycaster.near = 0;
+        outlineRaycaster.far = distance;
+        const hits = outlineRaycaster.intersectObjects(visibleWalls, false);
+        return hits.length > 0 && hits[0].distance < distance - 0.15;
+      }
+
+      function updateOutlines() {
+        scene.updateMatrixWorld();
+        const visibleWalls = walls.filter(wall => wall.visible);
+        npcs.forEach(npc => {
+          if (!npc.root.visible) {
+            npc.outline.visible = false;
+            return;
+          }
+          const target = npc.root.position.clone();
+          target.y += 0.8;
+          npc.outline.visible = cameraMode === 'overview' || isOccluded(target, visibleWalls);
+        });
+
+        if (playerMesh && playerMesh.userData.outline) {
+          const showPlayer = cameraMode !== 'first' && playerMesh.visible;
+          const target = playerMesh.position.clone();
+          target.y += 0.8;
+          playerMesh.userData.outline.visible = showPlayer && (cameraMode === 'overview' || isOccluded(target, visibleWalls));
+        }
       }
 
       function updateIntroCamera() {
@@ -1131,7 +1217,7 @@
       }
 
       startBtn.addEventListener('click', startGame);
-      cameraBtn.addEventListener('click', () => changeCamera(cameraMode === 'first' ? 'third' : 'first'));
+      cameraBtn.addEventListener('click', cycleCamera);
       pauseBtn.addEventListener('click', togglePause);
       resetBtn.addEventListener('click', resetGame);
       againBtn.addEventListener('click', resetGame);
@@ -1140,7 +1226,7 @@
         const key = event.key.toLowerCase();
         keys[key] = true;
         if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
-        if (key === 'v') changeCamera(cameraMode === 'first' ? 'third' : 'first');
+        if (key === 'v') cycleCamera();
         if (key === 'p') togglePause();
       });
       window.addEventListener('keyup', event => {
@@ -1164,11 +1250,14 @@
         } else if (phase === 'playing') {
           updatePlayer(dt);
           updateNPCs(dt);
-          if (!autoCameraDone) {
-            cameraTimer += dt;
-            if (cameraTimer >= 5) {
+          cameraTimer += dt;
+          const cameraInterval = autoCameraDone ? 8 : 5;
+          if (cameraTimer >= cameraInterval) {
+            if (!autoCameraDone) {
               autoCameraDone = true;
               changeCamera('third');
+            } else {
+              cycleCamera();
             }
           }
           updateCamera(dt);
@@ -1183,6 +1272,8 @@
           if (cycleTimer <= 0) resetGame();
         }
 
+        scene.fog.density = phase === 'intro' || cameraMode !== 'overview' ? 0.017 : 0.008;
+        updateOutlines();
         itemGroup.children.forEach(mesh => {
           if (mesh.visible) mesh.rotation.y += rawDt * 1.6;
         });
