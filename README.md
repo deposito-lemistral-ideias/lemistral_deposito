@@ -30,41 +30,41 @@ Referências horárias apenas ilustrativas: júnior R$ 40–70/h, pleno R$ 70–
 
 A cobrança não deve ser apenas “por três iframes”. O valor está em coletar logs, validar mensagens, identificar conteúdo fictício, agregar orientações, limitar comandos, registrar decisões e testar entradas inválidas.
 
-## Trilha autodidata de Ciências da Computação
+## Trilha autodidata de Ciências da Computação — referência brasileira
 
-Referência principal: [Open Source Society University — Computer Science](https://github.com/ossu/computer-science), um currículo gratuito para estudo autodidata. Os links abaixo apontam diretamente para as partes do currículo onde cada tema aparece.
+O arquivo enviado aponta para a coleção [Made in Brazil](https://github.com/collections/made-in-brazil), que inclui o repositório [Universidade-Livre/ciencia-da-computacao](https://github.com/Universidade-Livre/ciencia-da-computacao). O curso se apresenta como “um caminho para a educação autodidata em Ciência da Computação” e oferece materiais em português.
 
-### Base comum
+> A grade é geral; os três módulos abaixo são aplicações práticas desse conteúdo, não disciplinas isoladas.
 
-- [Intro CS](https://github.com/ossu/computer-science#intro-cs): programação básica, estruturas de dados e algoritmos.
-- [Core programming](https://github.com/ossu/computer-science#core-programming): design, testes e qualidade de programa.
-- [CS Tools](https://github.com/ossu/computer-science#cs-tools): terminal, shell, linha de comando e versionamento.
-- [Core theory](https://github.com/ossu/computer-science#core-theory): algoritmos, busca, grafos e estruturas de dados.
-- [Core applications](https://github.com/ossu/computer-science#core-applications): REST, bancos relacionais e engenharia de software.
-- [Core security](https://github.com/ossu/computer-science#core-security): segurança, design seguro e programação defensiva.
-- [Final project](https://github.com/ossu/computer-science#final-project): projeto prático para consolidar e demonstrar conhecimento.
+### Links gerais do curso
+
+- [Currículo e grade](https://github.com/Universidade-Livre/ciencia-da-computacao#curr%C3%ADculo)
+- [Git e GitHub](https://github.com/Universidade-Livre/ciencia-da-computacao#git-e-github)
+- [Git e Github para Iniciantes](https://www.youtube.com/playlist?list=PLlAbYrWSYTiPA2iEiQ2PF_A9j__C4hi0A)
+- [Desenvolvimento Web](https://github.com/Universidade-Livre/ciencia-da-computacao/blob/main/specializations/web_development.md)
+- [CyberSecurity](https://github.com/Universidade-Livre/ciencia-da-computacao/blob/main/specializations/cybersecurity.md)
 
 ### 1. Manter o relatório real de logs
 
 **Prática:** criar eventos estruturados com data, origem, nível e mensagem; salvar em um banco simples; criar filtros e exportação JSON/CSV.
 
-**No currículo OSSU:**
+**No curso brasileiro:**
 
-- [Core applications](https://github.com/ossu/computer-science#core-applications): REST, modelos de dados e bancos relacionais.
-- [Core systems](https://github.com/ossu/computer-science#core-systems): protocolos de rede e comunicação.
-- [Advanced programming](https://github.com/ossu/computer-science#advanced-programming): depuração e testes de software.
+- [Debuggando JavaScript](https://www.youtube.com/playlist?list=PLg2lQYZDBwORqALpRkVPXEdgOloQz8sux): logs e DEV Tools.
+- [Banco de Dados](https://www.youtube.com/watch?v=pmAxIs5U1KI&list=PLxI8Can9yAHeHQr2McJ01e-ANyh3K0Lfq): persistência dos eventos.
+- [Curso Básico REST APIs](https://www.youtube.com/playlist?list=PL3B-OV5dZTqbaLi1f2UmXEWbcx9WyYaTX): API do relatório.
 
 **Profissões e entrega freelancer:** front-end para a tela, back-end para API e banco, QA para validação; pacote “dashboard de logs com filtros e exportação”.
 
 ### 2. Receber comentários fictícios do frame 3
 
-**Prática:** usar `postMessage`, validar `origin` e o formato JSON, limitar envios e marcar cada item com `ficticio: true`. Testar payloads inválidos sem executá-los.
+**Prática:** usar `postMessage`, validar a origem (`origin`) e o formato JSON, limitar envios e marcar cada item com `ficticio: true`. Testar entradas inválidas sem executá-las.
 
-**No currículo OSSU:**
+**No curso brasileiro:**
 
-- [Core applications](https://github.com/ossu/computer-science#core-applications): APIs REST e especificações de software.
-- [Core security](https://github.com/ossu/computer-science#core-security): ameaças, design seguro e programação defensiva.
-- [Advanced Information Security](https://github.com/ossu/computer-science#advanced-information-security): segurança web e desenvolvimento seguro.
+- [Desenvolvimento Web](https://github.com/Universidade-Livre/ciencia-da-computacao/blob/main/specializations/web_development.md): HTML, CSS, JavaScript, DOM, Node.js e APIs.
+- [Curso Básico REST APIs](https://www.youtube.com/playlist?list=PL3B-OV5dZTqbaLi1f2UmXEWbcx9WyYaTX): comunicação por API.
+- [CyberSecurity](https://github.com/Universidade-Livre/ciencia-da-computacao/blob/main/specializations/cybersecurity.md): segurança e validação.
 
 **Profissões e entrega freelancer:** front-end, back-end e QA/segurança; pacote “módulo de comentários simulados com validação e moderação”.
 
@@ -72,12 +72,12 @@ Referência principal: [Open Source Society University — Computer Science](htt
 
 **Prática:** pontuar ações permitidas, aplicar prioridade e desempate, registrar a decisão e enviar somente comandos autorizados, sempre identificados como simulada.
 
-**No currículo OSSU:**
+**No curso brasileiro:**
 
-- [Intro CS](https://github.com/ossu/computer-science#intro-cs): lógica básica e algoritmos.
-- [Core programming](https://github.com/ossu/computer-science#core-programming): design para teste e requisitos.
-- [Core theory](https://github.com/ossu/computer-science#core-theory): estruturas de dados, grafos e algoritmos.
-- [Final project](https://github.com/ossu/computer-science#final-project): projeto integrado para demonstrar as habilidades.
+- [Linguagens de Programação](https://www.youtube.com/watch?v=xfDdxqbkiSQ&list=PLnzT8EWpmbka4KukGR184tifzqcuq_ZDv): fundamentos de programação.
+- [Estruturas de Dados](https://www.youtube.com/watch?v=0hT3EKGhbpI&list=PLndfcZyvAqbofQl2kLLdeWWjCcPlOPnrW): organização dos dados.
+- [Algoritmos em Grafos](https://www.youtube.com/watch?v=fjOiu6CD5pc&list=PLrPn-zKAOzUzKdPqFNF52g-i9p1f-vmsk): caminhos e labirinto.
+- [Análise de Algoritmos](https://www.youtube.com/watch?v=_HBTCUNPxOg&list=PLncEdvQ20-mgGanwuFczm-4IwIdIcIiha): comparação e eficiência das regras.
 
 **Profissões e entrega freelancer:** back-end ou full-stack para o motor de regras e QA para os testes; pacote “motor de decisão simulada com regras auditáveis”.
 
