@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expedição Triádica · Lo-Fi &amp; Certificados TLS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root { color-scheme: dark; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #0c0a1d;
+      font-family: 'Inter', system-ui, sans-serif;
+      user-select: none;
+    }
+    #canvas-container {
+      position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    .font-mono-code { font-family: 'JetBrains Mono', monospace; }
+    .glass-panel {
+      background: rgba(17, 14, 38, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(167, 139, 250, 0.18);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+    }
+    .btn-ctrl {
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-ctrl:hover { transform: translateY(-1px); filter: brightness(1.12); }
+    .btn-ctrl:active { transform: translateY(0) scale(0.98); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: rgba(167, 139, 250, 0.35); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(167, 139, 250, 0.6); }
+  </style>
+</head>
+<body class="text-slate-100 antialiased">
+
+  <!-- Cena 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- HUD Superior Minimalista -->
+  <header class="fixed top-3 left-1/2 -translate-x-1/2 z-10 w-[calc(100%-1.5rem)] max-w-6xl pointer-events-none">
+    <div class="glass-panel rounded-2xl px-4 py-2.5 flex flex-col lg:flex-row items-center justify-between gap-2.5 pointer-events-auto">
+      <div class="flex items-center gap-4 w-full lg:w-auto justify-between lg:justify-start">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-violet-400 shadow-[0_0_12px_#a78bfa]"></span>
+          <div>
+            <span class="block text-[9px] font-semibold uppercase tracking-widest text-violet-300/80">Expedição Lo-Fi · TLS 1.3</span>
+            <span id="hud-score" class="text-base font-extrabold font-mono-code text-white">0 pts</span>
+          </div>
+        </div>
+        <div class="h-6 w-px bg-violet-400/20"></div>
+        <div>
+          <span class="block text-[9px] font-semibold uppercase tracking-widest text-slate-400">Flags</span>
+          <span id="hud-flags" class="text-base font-bold font-mono-code text-emerald-300">0</span>
+        </div>
+        <div class="h-6 w-px bg-violet-400/20"></div>
+        <div>
+          <span class="block text-[9px] font-semibold uppercase tracking-widest text-slate-400">TLS OK</span>
+          <span id="hud-tls-count" class="text-base font-bold font-mono-code text-cyan-300">0</span>
+        </div>
+        <div class="h-6 w-px bg-violet-400/20 hidden sm:block"></div>
+        <div class="hidden sm:block">
+          <span class="block text-[9px] font-semibold uppercase tracking-widest text-slate-400">3D6</span>
+          <div id="hud-dice" class="flex items-center gap-1 mt-0.5 font-mono-code text-xs font-bold text-amber-300">
+            <span class="px-1.5 py-0.5 rounded bg-slate-900/90 border border-amber-400/30">-</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-900/90 border border-amber-400/30">-</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-900/90 border border-amber-400/30">-</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Status Modular dos 3 NPCs -->
+      <div id="hud-npcs" class="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full lg:w-auto"></div>
+    </div>
+  </header>
+
+  <!-- Toast Discreto -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-xl glass-panel text-xs font-semibold text-amber-200 border border-amber-400/30 opacity-0 pointer-events-none transition-opacity duration-300 text-center">
+    Pronto!
+  </div>
+
+  <!-- Painel Esquerdo: Inspetor de Certificados TLS & Telemetria HTTPS -->
+  <aside id="panel-tls" class="fixed left-3 top-24 bottom-20 z-20 w-[min(360px,calc(100vw-1.5rem))] glass-panel rounded-2xl flex flex-col overflow-hidden transition-transform duration-300">
+    <div class="px-4 py-3 border-b border-violet-400/15 flex items-center justify-between gap-2">
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          Inspetor de Certificados TLS
+        </h2>
+        <p class="text-[10px] text-slate-400 mt-0.5">Pacotes HTTPS (TLS 1.3) gerados em tempo real</p>
+      </div>
+      <button id="btn-close-tls" class="btn-ctrl p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer" title="Ocultar">✕</button>
+    </div>
+
+    <!-- Legenda dos 5 Gates TLS -->
+    <div class="px-3 py-2 border-b border-violet-400/10 flex flex-wrap gap-1 text-[10px] font-mono-code">
+      <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-400/25">DV</span>
+      <span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-400/25">OV</span>
+      <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">EV</span>
+      <span class="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-400/25">SAN/Wildcard</span>
+      <span class="px-1.5 py-0.5 rounded bg-pink-500/15 text-pink-300 border border-pink-400/25">ClientAuth IoT</span>
+    </div>
+
+    <div id="tls-feed" class="flex-1 overflow-y-auto p-3 space-y-2.5 text-[11px]">
+      <div class="text-slate-400 text-center py-6">Aguardando NPCs cruzarem os gates TLS...</div>
+    </div>
+  </aside>
+
+  <!-- Painel Direito: Deck Visual Lo-Fi, Playlist Procedural & Wikipédia -->
+  <aside id="panel-lofi" class="fixed right-3 top-24 bottom-20 z-20 w-[min(360px,calc(100vw-1.5rem))] glass-panel rounded-2xl flex flex-col overflow-hidden transition-transform duration-300">
+    <div class="px-4 py-3 border-b border-violet-400/15 flex items-center justify-between gap-2">
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-violet-300 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          Deck Lo-Fi &amp; Playlist da Pista
+        </h2>
+        <p class="text-[10px] text-slate-400 mt-0.5">Web Audio API · Acordes + Vinil + Notas dos NPCs</p>
+      </div>
+      <button id="btn-close-lofi" class="btn-ctrl p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer" title="Ocultar">✕</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-3 space-y-3">
+      <!-- Visualizador em Canvas (Substitui iframe bloqueado) -->
+      <div class="rounded-xl overflow-hidden border border-violet-400/25 bg-[#090717] relative">
+        <canvas id="lofi-visualizer" class="w-full h-28 block"></canvas>
+        <div class="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[10px] font-mono-code pointer-events-none">
+          <span id="viz-track-name" class="text-amber-200 font-semibold truncate pr-2">Aguardando play...</span>
+          <span id="viz-bpm" class="text-cyan-300 shrink-0">76 BPM</span>
+        </div>
+      </div>
+
+      <!-- Controles de Reprodução -->
+      <div class="rounded-xl bg-slate-950/60 border border-violet-400/15 p-2.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="btn-prev-track" class="btn-ctrl px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer" title="Anterior">⏮</button>
+            <button id="btn-play-lofi" class="btn-ctrl px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer">▶ Play Lo-Fi</button>
+            <button id="btn-next-track" class="btn-ctrl px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer" title="Próxima">⏭</button>
+          </div>
+          <button id="btn-mute" class="btn-ctrl px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] font-semibold cursor-pointer">Som: ON</button>
+        </div>
+        <div class="flex items-center gap-2 text-[10px] text-slate-400">
+          <span>Volume</span>
+          <input id="lofi-volume" type="range" min="0" max="1" step="0.05" value="0.38" class="flex-1 accent-amber-400 cursor-pointer">
+          <span id="vol-pct" class="font-mono-code w-8 text-right">38%</span>
+        </div>
+      </div>
+
+      <!-- Playlist Gerada Dinamicamente pela Pista -->
+      <div>
+        <div class="flex items-center justify-between mb-1.5 px-1">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Playlist Gerada (Clique p/ tocar)</span>
+          <span id="playlist-count" class="text-[10px] font-mono-code text-violet-300">3 faixas</span>
+        </div>
+        <div id="playlist-list" class="space-y-1.5"></div>
+      </div>
+
+      <!-- Pesquisa Contexto (Wikipédia + Links Externos YouTube) -->
+      <div class="rounded-xl bg-slate-950/60 border border-cyan-400/20 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Pesquisa Contexto · Wikipédia</span>
+          <button id="btn-random-wiki" class="btn-ctrl px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-200 text-[10px] font-semibold cursor-pointer">
+            Artigo Aleatório
+          </button>
+        </div>
+        <div id="wiki-card" class="text-[11px] text-slate-300 leading-relaxed space-y-1">
+          <strong id="wiki-title" class="text-white block">TLS / SSL (Transport Layer Security)</strong>
+          <p id="wiki-desc" class="text-slate-300/90"></p>
+          <a id="wiki-link" href="#" target="_blank" rel="noopener noreferrer" class="inline-block text-cyan-300 hover:text-cyan-200 underline text-[10px] font-semibold mt-1">
+            Abrir artigo completo na Wikipédia ↗
+          </a>
+        </div>
+        <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-1.5">
+          <a href="https://www.youtube.com/results?search_query=lofi+hip+hop+mix" target="_blank" rel="noopener noreferrer" class="btn-ctrl flex-1 text-center px-2 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-[10px] font-semibold">
+            YouTube Lo-Fi ↗
+          </a>
+          <a href="https://pt.wikipedia.org/wiki/Especial:Aleat%C3%B3ria" target="_blank" rel="noopener noreferrer" class="btn-ctrl flex-1 text-center px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/50 text-slate-200 text-[10px] font-semibold">
+            Wikipédia Aleatória ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Barra de Controles Inferior -->
+  <footer class="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 w-[calc(100%-1.5rem)] max-w-fit pointer-events-none">
+    <div class="glass-panel rounded-2xl p-1.5 flex flex-wrap items-center justify-center gap-1.5 pointer-events-auto">
+      <button id="btn-roll" class="btn-ctrl px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer">
+        Rolar 3D6
+      </button>
+      <button id="btn-pause" class="btn-ctrl px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600/40 text-slate-200 font-semibold text-xs cursor-pointer">
+        Pausar
+      </button>
+      <button id="btn-speed" class="btn-ctrl px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600/40 text-slate-200 font-semibold text-xs font-mono-code cursor-pointer">
+        1x
+      </button>
+      <button id="btn-camera" class="btn-ctrl px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600/40 text-cyan-300 font-semibold text-xs cursor-pointer">
+        Câmera: Órbita
+      </button>
+      <button id="btn-toggle-tls" class="btn-ctrl px-3 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-200 font-semibold text-xs cursor-pointer">
+        TLS Feed
+      </button>
+      <button id="btn-toggle-lofi" class="btn-ctrl px-3 py-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 text-violet-200 font-semibold text-xs cursor-pointer">
+        Lo-Fi / Wiki
+      </button>
+    </div>
+  </footer>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================
+  // 1. DADOS DE CERTIFICADOS TLS & ARTIGOS WIKIPÉDIA
+  // =========================================================
+  const TLS_GATES = [
+    {
+      id: 'DV', t: 0.12, label: 'DV', full: 'Domain Validated (DV)',
+      color: 0x22d3ee, hex: '#22d3ee', issuer: "Let's Encrypt (ACME)",
+      purpose: 'Confirma controle do domínio e criptografa o tráfego HTTPS contra escuta na rede Wi-Fi/ISP.',
+      payloadHint: 'session_ping / latência RTT',
+      useCase: 'Segurança básica & integridade em trânsito'
+    },
+    {
+      id: 'OV', t: 0.30, label: 'OV', full: 'Organization Validated (OV)',
+      color: 0xf59e0b, hex: '#f59e0b', issuer: 'DigiCert OV CA',
+      purpose: 'Valida o registro legal da empresa responsável pelo servidor além do domínio.',
+      payloadHint: 'telemetry_batch / métrica de fluxo',
+      useCase: 'Auditoria corporativa & balanceamento de carga'
+    },
+    {
+      id: 'EV', t: 0.50, label: 'EV', full: 'Extended Validation (EV)',
+      color: 0x34d399, hex: '#34d399', issuer: 'GlobalSign EV CA',
+      purpose: 'Padrão mais rigoroso de verificação jurídica e operacional para serviços críticos.',
+      payloadHint: 'flag_integrity_hash / checkpoint',
+      useCase: 'Auditoria estrita & prevenção de fraude'
+    },
+    {
+      id: 'SAN', t: 0.70, label: 'Wildcard/SAN', full: 'Wildcard / Multi-Domain (SAN)',
+      color: 0xa78bfa, hex: '#a78bfa', issuer: 'Sectigo SAN CA',
+      purpose: 'Um único certificado protege vários subdomínios (*.api.rede) e microsserviços.',
+      payloadHint: 'route_sync / shard de telemetria',
+      useCase: 'Analytics distribuído & roteamento CDN'
+    },
+    {
+      id: 'IOT', t: 0.88, label: 'ClientAuth IoT', full: 'ClientAuth (IoT mTLS)',
+      color: 0xf472b6, hex: '#f472b6', issuer: 'PKI Privada IoT',
+      purpose: 'Autenticação mútua (mTLS): o próprio dispositivo/NPC prova sua identidade ao servidor.',
+      payloadHint: 'device_heartbeat / status modular',
+      useCase: 'Segurança de dispositivos IoT & telemetria de borda'
+    }
+  ];
+
+  const WIKI_ARTICLES = [
+    {
+      title: 'Certificados SSL / TLS',
+      desc: 'Um certificado digital vincula um domínio ou dispositivo a uma chave pública assinada por uma Autoridade Certificadora (CA), garantindo o HTTPS e protegendo os dados em trânsito.',
+      url: 'https://pt.wikipedia.org/wiki/Transport_Layer_Security'
+    },
+    {
+      title: 'HTTPS (HTTP Seguro)',
+      desc: 'Combina o protocolo HTTP com criptografia TLS. Ele não impede a existência de analytics do próprio site, mas impede que roteadores, Wi-Fi público ou ISPs espionem ou alterem os pacotes.',
+      url: 'https://pt.wikipedia.org/wiki/HTTPS'
+    },
+    {
+      title: 'Autoridade Certificadora (CA)',
+      desc: 'Entidade confiável que verifica a identidade do solicitante (DV, OV, EV) e assina digitalmente o certificado para que os navegadores confiem na conexão.',
+      url: 'https://pt.wikipedia.org/wiki/Autoridade_certificadora'
+    },
+    {
+      title: 'Infraestrutura de Chaves Públicas (PKI)',
+      desc: 'Conjunto de regras, políticas, hardware e software que cria, distribui, armazena e revoga certificados digitais em larga escala na web moderna.',
+      url: 'https://pt.wikipedia.org/wiki/Infraestrutura_de_chaves_p%C3%BAblicas'
+    },
+    {
+      title: 'Internet das Coisas (IoT)',
+      desc: 'Rede de dispositivos físicos conectados via ISP. Certificados ClientAuth (mTLS) garantem que apenas sensores e equipamentos legítimos enviem telemetria aos servidores.',
+      url: 'https://pt.wikipedia.org/wiki/Internet_das_coisas'
+    },
+    {
+      title: 'Criptografia Assimétrica',
+      desc: 'Usa um par de chaves (pública e privada). A chave pública cifra ou verifica assinaturas; somente a chave privada decifra ou assina, viabilizando o handshake TLS.',
+      url: 'https://pt.wikipedia.org/wiki/Criptografia_de_chave_p%C3%BAblica'
+    }
+  ];
+
+  const TEAM_CONFIG = [
+    { name: 'AZUL',    hex: '#22d3ee', color: 0x22d3ee, laneOffset: -1.15 },
+    { name: 'LARANJA', hex: '#fb923c', color: 0xfb923c, laneOffset:  0.0  },
+    { name: 'VIOLETA', hex: '#c084fc', color: 0xc084fc, laneOffset:  1.15 }
+  ];
+
+  const PART_DEFS = [
+    { key: 'legs',  label: 'Pernas', icon: 'P', color: 0x38bdf8 },
+    { key: 'torso', label: 'Tronco', icon: 'T', color: 0x34d399 },
+    { key: 'arms',  label: 'Braços', icon: 'B', color: 0xfbbf24 },
+    { key: 'head',  label: 'Cabeça', icon: 'C', color: 0xc084fc },
+    { key: 'hat',   label: 'Hat',    icon: 'H', color: 0xf472b6 }
+  ];
+
+  const state = {
+    paused: false,
+    speed: 1,
+    cameraMode: 'orbit', // 'orbit' | 'follow'
+    followIdx: 0,
+    score: 0,
+    flagsDelivered: 0,
+    tlsEvents: 0,
+    isRolling: false,
+    lastDice: [2, 4, 6],
+    wikiIndex: 0,
+    soundEnabled: true,
+    volume: 0.38,
+    lofiPlaying: false,
+    currentTrackIdx: 0,
+    noteBuffer: [],
+    playlist: [
+      { id: 1, name: 'Noite TLS 1.3 · Faixa #1', bpm: 74, key: 'Dm9', notes: [293.66, 349.23, 440.00, 523.25, 440.00, 392.00, 349.23, 329.63] },
+      { id: 2, name: 'Chuva DV/OV · Faixa #2',   bpm: 78, key: 'Am7', notes: [220.00, 261.63, 329.63, 392.00, 329.63, 293.66, 261.63, 246.94] },
+      { id: 3, name: 'Portal IoT mTLS · Faixa #3', bpm: 72, key: 'Fmaj7', notes: [174.61, 220.00, 261.63, 329.63, 392.00, 329.63, 261.63, 220.00] }
+    ]
+  };
+
+  // =========================================================
+  // 2. MOTOR LO-FI PROCEDURAL (WEB AUDIO API)
+  // =========================================================
+  const LofiEngine = {
+    ctx: null,
+    master: null,
+    analyser: null,
+    vinylNode: null,
+    stepTimer: null,
+    step: 0,
+    dataArray: null,
+
+    ensure() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return false;
+        this.ctx = new AudioCtx();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = state.soundEnabled ? state.volume : 0;
+        this.analyser = this.ctx.createAnalyser();
+        this.analyser.fftSize = 64;
+        this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
+        this.master.connect(this.analyser);
+        this.analyser.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return true;
+    },
+
+    setVolume(v) {
+      state.volume = v;
+      if (this.master) this.master.gain.value = state.soundEnabled ? v : 0;
+    },
+
+    startVinyl() {
+      if (!this.ctx || this.vinylNode) return;
+      const bufSize = this.ctx.sampleRate * 2;
+      const buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (Math.random() < 0.002 ? 0.12 : 0.015);
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 1800;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0.25;
+      src.connect(filter); filter.connect(gain); gain.connect(this.master);
+      src.start();
+      this.vinylNode = src;
+    },
+
+    stopVinyl() {
+      if (this.vinylNode) {
+        try { this.vinylNode.stop(); } catch (e) {}
+        this.vinylNode = null;
+      }
+    },
+
+    playChord(freq, dur) {
+      const t = this.ctx.currentTime;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 920;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.11, t + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      filter.connect(g); g.connect(this.master);
+
+      [1, 1.189, 1.498, 1.782].forEach(ratio => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq * ratio, t);
+        osc.connect(filter);
+        osc.start(t);
+        osc.stop(t + dur + 0.05);
+      });
+    },
+
+    playNote(freq, dur = 0.36) {
+      if (!state.soundEnabled || !this.ensure()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      filter.type = 'lowpass';
+      filter.frequency.value = 1400;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(filter); filter.connect(g); g.connect(this.master);
+      osc.start(t); osc.stop(t + dur + 0.02);
+    },
+
+    playKick() {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.frequency.setValueAtTime(125, t);
+      osc.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+      g.gain.setValueAtTime(0.28, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(g); g.connect(this.master);
+      osc.start(t); osc.stop(t + 0.2);
+    },
+
+    playSnare() {
+      const t = this.ctx.currentTime;
+      const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.09, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1200;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.1, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      src.connect(f); f.connect(g); g.connect(this.master);
+      src.start(t);
+    },
+
+    start() {
+      if (!this.ensure()) return;
+      state.lofiPlaying = true;
+      this.startVinyl();
+      clearInterval(this.stepTimer);
+      const track = state.playlist[state.currentTrackIdx];
+      const intervalMs = Math.round((60 / track.bpm) * 500);
+      this.stepTimer = setInterval(() => {
+        if (!state.lofiPlaying || !state.soundEnabled) return;
+        const tr = state.playlist[state.currentTrackIdx];
+        const note = tr.notes[this.step % tr.notes.length];
+        if (this.step % 4 === 0) this.playChord(note * 0.5, 1.35);
+        if (this.step % 2 === 0) this.playNote(note, 0.42);
+        if (this.step % 4 === 0 || this.step % 4 === 2) this.playKick();
+        if (this.step % 4 === 1 || this.step % 4 === 3) this.playSnare();
+        this.step++;
+      }, intervalMs);
+      updatePlaylistUI();
+    },
+
+    stop() {
+      state.lofiPlaying = false;
+      clearInterval(this.stepTimer);
+      this.stepTimer = null;
+      this.stopVinyl();
+      updatePlaylistUI();
+    },
+
+    toggle() {
+      if (state.lofiPlaying) this.stop();
+      else this.start();
+    }
+  };
+
+  function registerMusicalEvent(freq, label) {
+    state.noteBuffer.push(freq);
+    if (state.lofiPlaying) LofiEngine.playNote(freq, 0.32);
+    if (state.noteBuffer.length >= 8) {
+      const id = state.playlist.length + 1;
+      const newTrack = {
+        id,
+        name: `${label} · Faixa #${id}`,
+        bpm: 70 + (id % 5) * 3,
+        key: 'Lo-Fi Mix',
+        notes: state.noteBuffer.slice(0, 8)
+      };
+      state.playlist.push(newTrack);
+      if (state.playlist.length > 7) state.playlist.shift();
+      state.noteBuffer = [];
+      updatePlaylistUI();
+    }
+  }
+
+  // =========================================================
+  // 3. CENA THREE.JS (LO-FI NOTURNA, CHUVA, CIRCUITO & GATES TLS)
+  // =========================================================
+  const container = document.getElementById('canvas-container');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0c0a1d);
+  scene.fog = new THREE.FogExp2(0x0c0a1d, 0.017);
+
+  const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 160);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xc4b5fd, 0x0b1026, 0.95));
+  const moonLight = new THREE.DirectionalLight(0xfde68a, 0.95);
+  moonLight.position.set(16, 26, 18);
+  moonLight.castShadow = true;
+  scene.add(moonLight);
+
+  // Chuva suave / vagalumes noturnos
+  const rainCount = 260;
+  const rainPositions = new Float32Array(rainCount * 3);
+  for (let i = 0; i < rainCount; i++) {
+    rainPositions[i * 3] = (Math.random() - 0.5) * 65;
+    rainPositions[i * 3 + 1] = Math.random() * 28;
+    rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 65;
+  }
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  const rainMat = new THREE.PointsMaterial({ color: 0xc4b5fd, size: 0.16, transparent: true, opacity: 0.55 });
+  const rainPoints = new THREE.Points(rainGeo, rainMat);
+  scene.add(rainPoints);
+
+  // Circuito Circular Flutuante
+  const curvePoints = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const r = 13.5 + Math.sin(a * 2) * 2.0 + Math.cos(a * 3) * 0.8;
+    const y = Math.sin(a * 2) * 0.6;
+    curvePoints.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+  }
+  const trackCurve = new THREE.CatmullRomCurve3(curvePoints, true, 'centripetal');
+
+  const trackSegments = 160;
+  const trackWidth = 4.2;
+  const up = new THREE.Vector3(0, 1, 0);
+  const roadGeo = new THREE.BufferGeometry();
+  const roadPos = [];
+  const roadIdx = [];
+  for (let i = 0; i <= trackSegments; i++) {
+    const t = i / trackSegments;
+    const pt = trackCurve.getPointAt(t);
+    const tan = trackCurve.getTangentAt(t).normalize();
+    const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+    const l = pt.clone().addScaledVector(right, -trackWidth / 2);
+    const r = pt.clone().addScaledVector(right, trackWidth / 2);
+    roadPos.push(l.x, l.y, l.z, r.x, r.y, r.z);
+    if (i < trackSegments) {
+      const b = i * 2;
+      roadIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+    }
+  }
+  roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
+  roadGeo.setIndex(roadIdx);
+  roadGeo.computeVertexNormals();
+  const road = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({ color: 0x16122e, roughness: 0.65, metalness: 0.3, side: THREE.DoubleSide }));
+  road.receiveShadow = true;
+  scene.add(road);
+
+  // Bordas neon ciano e violeta
+  for (const side of [-1, 1]) {
+    const pts = [];
+    for (let i = 0; i <= trackSegments; i++) {
+      const t = i / trackSegments;
+      const pt = trackCurve.getPointAt(t);
+      const tan = trackCurve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+      pts.push(pt.clone().addScaledVector(right, side * (trackWidth / 2 + 0.06)).add(new THREE.Vector3(0, 0.05, 0)));
+    }
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: side === -1 ? 0x22d3ee : 0xa78bfa, transparent: true, opacity: 0.6 })));
+  }
+
+  function getTrackPosition(t, laneOffset = 0, height = 0) {
+    const normT = ((t % 1) + 1) % 1;
+    const pt = trackCurve.getPointAt(normT);
+    const tangent = trackCurve.getTangentAt(normT).normalize();
+    const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
+    return { pos: pt.clone().addScaledVector(right, laneOffset).add(new THREE.Vector3(0, height, 0)), tangent };
+  }
+
+  // Gates / Checkpoints TLS no circuito
+  TLS_GATES.forEach(gate => {
+    const { pos, tangent } = getTrackPosition(gate.t, 0, 0);
+    const g = new THREE.Group();
+    g.position.copy(pos);
+    g.lookAt(pos.clone().add(tangent));
+    const arch = new THREE.Mesh(
+      new THREE.TorusGeometry(trackWidth * 0.56, 0.11, 10, 40, Math.PI),
+      new THREE.MeshStandardMaterial({ color: gate.color, emissive: gate.color, emissiveIntensity: 0.75, roughness: 0.25 })
+    );
+    arch.position.y = 0.05;
+    g.add(arch);
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(trackWidth, 0.35),
+      new THREE.MeshBasicMaterial({ color: gate.color, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.03;
+    g.add(pad);
+    scene.add(g);
+  });
+
+  // Pedestal central com 3 dados 3D6
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.8, 3.3, 0.45, 48),
+    new THREE.MeshStandardMaterial({ color: 0x16122e, roughness: 0.55, metalness: 0.3 })
+  );
+  hub.position.y = -0.3;
+  scene.add(hub);
+
+  function createDieTexture(n) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#14102b'; ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 10; ctx.strokeRect(12, 12, 232, 232);
+    const pos = {
+      1: [[128,128]], 2: [[76,76],[180,180]], 3: [[76,76],[128,128],[180,180]],
+      4: [[76,76],[180,76],[76,180],[180,180]], 5: [[76,76],[180,76],[128,128],[76,180],[180,180]],
+      6: [[76,68],[180,68],[76,128],[180,128],[76,188],[180,188]]
+    };
+    ctx.fillStyle = '#fef3c7';
+    pos[n].forEach(([x,y]) => { ctx.beginPath(); ctx.arc(x,y,22,0,Math.PI*2); ctx.fill(); });
+    return new THREE.CanvasTexture(c);
+  }
+  const dieMats = [1,6,2,5,3,4].map(n => new THREE.MeshStandardMaterial({ map: createDieTexture(n), roughness: 0.25, metalness: 0.35 }));
+  const faceRot = { 1:{x:0,z:Math.PI/2}, 2:{x:0,z:0}, 3:{x:-Math.PI/2,z:0}, 4:{x:Math.PI/2,z:0}, 5:{x:Math.PI,z:0}, 6:{x:0,z:-Math.PI/2} };
+  const diceMeshes = [];
+  for (let i = 0; i < 3; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 1.05), dieMats);
+    m.position.set((i - 1) * 1.55, 1.15, 0);
+    scene.add(m);
+    diceMeshes.push({ mesh: m, spinTime: 0, vel: { x: 0, y: 0, z: 0 }, targetRot: { x: 0, z: 0 }, baseY: 1.15 });
+  }
+
+  // NPCs Modulares
+  const npcs = [];
+  function createNPC(cfg, idx) {
+    const root = new THREE.Group();
+    const mainMat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.3, metalness: 0.35 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1d0b0, roughness: 0.6 });
+
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), new THREE.MeshStandardMaterial({ color: cfg.color, emissive: cfg.color, emissiveIntensity: 0.8 }));
+    core.position.y = 0.65;
+    root.add(core);
+
+    const legs = new THREE.Group(); legs.visible = false;
+    const legPivots = [];
+    for (const s of [-1, 1]) {
+      const p = new THREE.Group(); p.position.set(s * 0.17, 0.68, 0);
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.62, 0.21), darkMat); l.position.y = -0.31;
+      p.add(l); legs.add(p); legPivots.push(p);
+    }
+    root.add(legs);
+
+    const torso = new THREE.Group(); torso.visible = false;
+    const tMesh = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.66, 0.34), mainMat); tMesh.position.y = 1.02;
+    torso.add(tMesh); root.add(torso);
+
+    const arms = new THREE.Group(); arms.visible = false;
+    const armPivots = [];
+    for (const s of [-1, 1]) {
+      const p = new THREE.Group(); p.position.set(s * 0.38, 1.24, 0);
+      const a = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.17), mainMat); a.position.y = -0.26;
+      p.add(a); arms.add(p); armPivots.push(p);
+    }
+    root.add(arms);
+
+    const head = new THREE.Group(); head.visible = false;
+    const hMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 14), skinMat); hMesh.position.y = 1.56;
+    head.add(hMesh); root.add(head);
+
+    const hat = new THREE.Group(); hat.visible = false;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 16), mainMat); brim.position.y = 1.78;
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.25, 0.22, 14), mainMat); top.position.y = 1.9;
+    hat.add(brim, top); root.add(hat);
+
+    const flag = new THREE.Group(); flag.visible = false;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.3, 8), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+    pole.position.set(0.32, 1.5, -0.18);
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 0.04), new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.6 }));
+    cloth.position.set(0.58, 1.96, -0.18);
+    flag.add(pole, cloth); root.add(flag);
+
+    scene.add(root);
+    return {
+      idx, name: cfg.name, hex: cfg.hex, color: cfg.color, laneOffset: cfg.laneOffset,
+      root, core, flag, partsMeshes: { legs, torso, arms, head, hat }, legPivots, armPivots,
+      parts: { legs: false, torso: false, arms: false, head: false, hat: false },
+      hasFlag: false, t: idx * 0.03, lastGateIdx: -1, walk: 0, score: 0
+    };
+  }
+  TEAM_CONFIG.forEach((c, i) => npcs.push(createNPC(c, i)));
+
+  // Itens coletáveis (partes e flags)
+  const collectibles = [];
+  PART_DEFS.forEach((p, idx) => {
+    const t = 0.08 + idx * 0.19;
+    const lane = ((idx % 3) - 1) * 1.1;
+    const { pos } = getTrackPosition(t, lane, 0.72);
+    const mesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.3, 0),
+      new THREE.MeshStandardMaterial({ color: p.color, emissive: p.color, emissiveIntensity: 0.65 })
+    );
+    mesh.position.copy(pos);
+    scene.add(mesh);
+    collectibles.push({ type: 'part', partKey: p.key, partLabel: p.label, color: p.color, mesh, active: true, respawn: 0 });
+  });
+  for (let i = 0; i < 3; i++) {
+    const t = 0.2 + i * 0.28;
+    const { pos } = getTrackPosition(t, (i - 1) * 0.9, 0.9);
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.45, 0.45),
+      new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.7 })
+    );
+    mesh.position.copy(pos);
+    scene.add(mesh);
+    collectibles.push({ type: 'flag', color: 0x34d399, mesh, active: true, respawn: 0 });
+  }
+
+  // =========================================================
+  // 4. TELEMETRIA TLS & INTERFACE
+  // =========================================================
+  function pushTLSLog(npc, gate) {
+    state.tlsEvents++;
+    const payload = {
+      protocol: 'TLS 1.3 / HTTPS',
+      cert_type: gate.full,
+      issuer: gate.issuer,
+      npc: npc.name,
+      data_captured: gate.payloadHint,
+      purpose: gate.useCase
+    };
+    const feed = document.getElementById('tls-feed');
+    if (feed.children.length === 1 && feed.textContent.includes('Aguardando')) feed.innerHTML = '';
+    const card = document.createElement('div');
+    card.className = 'rounded-xl p-2.5 bg-slate-950/70 border border-slate-700/60 space-y-1.5';
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-bold" style="color:${gate.hex}">${gate.label} · ${npc.name}</span>
+        <span class="text-[10px] font-mono-code text-emerald-300">TLS 1.3 OK</span>
+      </div>
+      <p class="text-[10px] text-slate-300 leading-snug">${gate.purpose}</p>
+      <pre class="text-[9.5px] font-mono-code bg-slate-900/90 p-2 rounded-lg text-cyan-200 overflow-x-auto">${JSON.stringify(payload, null, 2)}</pre>
+    `;
+    feed.prepend(card);
+    if (feed.children.length > 14) feed.removeChild(feed.lastChild);
+
+    registerMusicalEvent(220 + (TLS_GATES.indexOf(gate) * 55) + npc.idx * 25, `Gate ${gate.label}`);
+    updateHUD();
+  }
+
+  function updateHUD() {
+    document.getElementById('hud-score').textContent = `${state.score} pts`;
+    document.getElementById('hud-flags').textContent = String(state.flagsDelivered);
+    document.getElementById('hud-tls-count').textContent = String(state.tlsEvents);
+    document.getElementById('hud-dice').innerHTML = state.lastDice
+      .map(v => `<span class="px-1.5 py-0.5 rounded bg-slate-900/90 border border-amber-400/30">${v}</span>`)
+      .join('');
+    document.getElementById('hud-npcs').innerHTML = npcs.map(n => `
+      <div class="px-2.5 py-1 rounded-xl bg-slate-950/70 border border-slate-700/60 flex items-center justify-between gap-2">
+        <span class="text-[11px] font-bold" style="color:${n.hex}">${n.name}</span>
+        <div class="flex gap-1">
+          ${PART_DEFS.map(p => `<span class="w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center border ${n.parts[p.key] ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300' : 'bg-slate-800/60 border-slate-700 text-slate-500'}">${p.icon}</span>`).join('')}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function updatePlaylistUI() {
+    const list = document.getElementById('playlist-list');
+    document.getElementById('playlist-count').textContent = `${state.playlist.length} faixas`;
+    const cur = state.playlist[state.currentTrackIdx];
+    document.getElementById('viz-track-name').textContent = cur ? cur.name : '--';
+    document.getElementById('viz-bpm').textContent = cur ? `${cur.bpm} BPM` : '';
+    document.getElementById('btn-play-lofi').textContent = state.lofiPlaying ? '⏸ Pause Lo-Fi' : '▶ Play Lo-Fi';
+
+    list.innerHTML = state.playlist.map((tr, i) => `
+      <button data-track="${i}" class="w-full text-left px-2.5 py-2 rounded-lg border text-[11px] flex items-center justify-between gap-2 transition cursor-pointer ${
+        i === state.currentTrackIdx
+          ? 'bg-violet-500/25 border-violet-400/50 text-white font-semibold'
+          : 'bg-slate-900/60 border-slate-800 text-slate-300 hover:bg-slate-800/80'
+      }">
+        <span class="truncate">${i === state.currentTrackIdx && state.lofiPlaying ? '♫ ' : ''}${tr.name}</span>
+        <span class="font-mono-code text-[10px] text-amber-300 shrink-0">${tr.bpm}</span>
+      </button>
+    `).join('');
+
+    list.querySelectorAll('[data-track]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.currentTrackIdx = Number(btn.dataset.track);
+        LofiEngine.start();
+      });
+    });
+  }
+
+  function showWikiArticle(idx) {
+    const a = WIKI_ARTICLES[idx % WIKI_ARTICLES.length];
+    document.getElementById('wiki-title').textContent = a.title;
+    document.getElementById('wiki-desc').textContent = a.desc;
+    document.getElementById('wiki-link').href = a.url;
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.remove('opacity-0');
+    clearTimeout(showToast.t);
+    showToast.t = setTimeout(() => el.classList.add('opacity-0'), 2000);
+  }
+
+  function rollDice3D() {
+    if (state.isRolling) return;
+    state.isRolling = true;
+    const res = [1, 2, 3].map(() => Math.floor(Math.random() * 6) + 1);
+    diceMeshes.forEach((d, idx) => {
+      d.spinTime = 0.75;
+      d.vel = { x: 12 + Math.random() * 6, y: 10 + Math.random() * 6, z: 8 + Math.random() * 6 };
+      d.targetRot = faceRot[res[idx]];
+    });
+    setTimeout(() => {
+      state.isRolling = false;
+      state.lastDice = res;
+      registerMusicalEvent(196 + (res[0] + res[1] + res[2]) * 18, `3D6 [${res.join('')}]`);
+      updateHUD();
+      showToast(`3D6 [${res.join('][')}] → Nota adicionada à Playlist Lo-Fi!`);
+    }, 820);
+  }
+
+  // Visualizador Canvas Lo-Fi
+  const vizCanvas = document.getElementById('lofi-visualizer');
+  const vizCtx = vizCanvas.getContext('2d');
+  function drawVisualizer(t) {
+    const w = vizCanvas.width = vizCanvas.clientWidth || 320;
+    const h = vizCanvas.height = vizCanvas.clientHeight || 112;
+    const grad = vizCtx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#130e2c');
+    grad.addColorStop(1, '#090717');
+    vizCtx.fillStyle = grad;
+    vizCtx.fillRect(0, 0, w, h);
+
+    const bars = 28;
+    const barW = (w - 24) / bars;
+    let freqData = null;
+    if (LofiEngine.analyser && state.lofiPlaying) {
+      LofiEngine.analyser.getByteFrequencyData(LofiEngine.dataArray);
+      freqData = LofiEngine.dataArray;
+    }
+    for (let i = 0; i < bars; i++) {
+      const val = freqData ? freqData[i % freqData.length] / 255 : (0.14 + Math.abs(Math.sin(t * 2.2 + i * 0.45)) * 0.25);
+      const bh = Math.max(4, val * (h - 32));
+      vizCtx.fillStyle = i % 3 === 0 ? '#22d3ee' : (i % 3 === 1 ? '#a78bfa' : '#f59e0b');
+      vizCtx.globalAlpha = 0.85;
+      vizCtx.fillRect(12 + i * barW + 2, h - 22 - bh, barW - 4, bh);
+    }
+    vizCtx.globalAlpha = 1;
+  }
+
+  // =========================================================
+  // 5. EVENTOS & LOOP PRINCIPAL
+  // =========================================================
+  document.getElementById('btn-roll').addEventListener('click', rollDice3D);
+  document.getElementById('btn-play-lofi').addEventListener('click', () => LofiEngine.toggle());
+  document.getElementById('btn-prev-track').addEventListener('click', () => {
+    state.currentTrackIdx = (state.currentTrackIdx - 1 + state.playlist.length) % state.playlist.length;
+    LofiEngine.start();
+  });
+  document.getElementById('btn-next-track').addEventListener('click', () => {
+    state.currentTrackIdx = (state.currentTrackIdx + 1) % state.playlist.length;
+    LofiEngine.start();
+  });
+  document.getElementById('btn-mute').addEventListener('click', () => {
+    state.soundEnabled = !state.soundEnabled;
+    LofiEngine.setVolume(state.volume);
+    document.getElementById('btn-mute').textContent = `Som: ${state.soundEnabled ? 'ON' : 'OFF'}`;
+  });
+  document.getElementById('lofi-volume').addEventListener('input', e => {
+    const v = parseFloat(e.target.value);
+    LofiEngine.setVolume(v);
+    document.getElementById('vol-pct').textContent = `${Math.round(v * 100)}%`;
+  });
+  document.getElementById('btn-random-wiki').addEventListener('click', () => {
+    state.wikiIndex = (state.wikiIndex + 1) % WIKI_ARTICLES.length;
+    showWikiArticle(state.wikiIndex);
+  });
+  document.getElementById('btn-pause').addEventListener('click', () => {
+    state.paused = !state.paused;
+    document.getElementById('btn-pause').textContent = state.paused ? 'Continuar' : 'Pausar';
+  });
+  document.getElementById('btn-speed').addEventListener('click', () => {
+    state.speed = state.speed === 1 ? 2 : state.speed === 2 ? 3 : 1;
+    document.getElementById('btn-speed').textContent = `${state.speed}x`;
+  });
+  document.getElementById('btn-camera').addEventListener('click', () => {
+    if (state.cameraMode === 'orbit') {
+      state.cameraMode = 'follow';
+      state.followIdx = 0;
+      document.getElementById('btn-camera').textContent = 'Câmera: Seguir AZUL';
+    } else {
+      state.followIdx++;
+      if (state.followIdx < npcs.length) {
+        document.getElementById('btn-camera').textContent = `Câmera: Seguir ${npcs[state.followIdx].name}`;
+      } else {
+        state.cameraMode = 'orbit';
+        document.getElementById('btn-camera').textContent = 'Câmera: Órbita';
+      }
+    }
+  });
+  const panelTls = document.getElementById('panel-tls');
+  const panelLofi = document.getElementById('panel-lofi');
+  document.getElementById('btn-toggle-tls').addEventListener('click', () => panelTls.classList.toggle('hidden'));
+  document.getElementById('btn-close-tls').addEventListener('click', () => panelTls.classList.add('hidden'));
+  document.getElementById('btn-toggle-lofi').addEventListener('click', () => panelLofi.classList.toggle('hidden'));
+  document.getElementById('btn-close-lofi').addEventListener('click', () => panelLofi.classList.add('hidden'));
+
+  // Câmera orbital com mouse/touch
+  const cam = { yaw: 0.5, pitch: 0.5, dist: 31, drag: false, lx: 0, ly: 0 };
+  renderer.domElement.addEventListener('pointerdown', e => { cam.drag = true; cam.lx = e.clientX; cam.ly = e.clientY; });
+  window.addEventListener('pointerup', () => cam.drag = false);
+  window.addEventListener('pointermove', e => {
+    if (!cam.drag) return;
+    cam.yaw -= (e.clientX - cam.lx) * 0.006;
+    cam.pitch = Math.max(0.2, Math.min(1.25, cam.pitch + (e.clientY - cam.ly) * 0.005));
+    cam.lx = e.clientX; cam.ly = e.clientY;
+  });
+  renderer.domElement.addEventListener('wheel', e => { cam.dist = Math.max(16, Math.min(50, cam.dist + e.deltaY * 0.02)); }, { passive: true });
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  let last = performance.now(), elapsed = 0;
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const rawDt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const dt = state.paused ? 0 : rawDt * state.speed;
+    elapsed += dt;
+
+    // Chuva suave
+    const posArr = rainGeo.attributes.position.array;
+    for (let i = 0; i < rainCount; i++) {
+      posArr[i * 3 + 1] -= rawDt * 4.5;
+      if (posArr[i * 3 + 1] < -2) posArr[i * 3 + 1] = 26;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+
+    // Atualiza NPCs e Gates TLS
+    for (const npc of npcs) {
+      const prevT = npc.t;
+      npc.t = (npc.t + (0.042 + (npc.parts.legs ? 0.022 : 0)) * dt) % 1;
+      if (npc.t < prevT && npc.hasFlag) {
+        npc.hasFlag = false; npc.flag.visible = false;
+        state.flagsDelivered++; state.score += 150 * (npc.parts.hat ? 2 : 1);
+        registerMusicalEvent(523.25, `Flag ${npc.name}`);
+        showToast(`${npc.name} entregou uma Flag!`);
+        updateHUD();
+      }
+      TLS_GATES.forEach((gate, gi) => {
+        if (Math.abs(npc.t - gate.t) < 0.015 && npc.lastGateIdx !== gi) {
+          npc.lastGateIdx = gi;
+          pushTLSLog(npc, gate);
+        }
+      });
+      const { pos, tangent } = getTrackPosition(npc.t, npc.laneOffset, 0);
+      npc.root.position.copy(pos);
+      npc.root.lookAt(pos.clone().add(tangent));
+      if (npc.parts.legs) {
+        npc.walk += dt * 9;
+        const sw = Math.sin(npc.walk) * 0.45;
+        npc.legPivots[0].rotation.x = sw; npc.legPivots[1].rotation.x = -sw;
+        if (npc.parts.arms) { npc.armPivots[0].rotation.x = -sw * 0.5; npc.armPivots[1].rotation.x = sw * 0.5; }
+      }
+      // Coleta itens
+      for (const item of collectibles) {
+        if (!item.active) { item.respawn -= dt; if (item.respawn <= 0) { item.active = true; item.mesh.visible = true; } continue; }
+        item.mesh.rotation.y += dt * 1.6;
+        if (npc.root.position.distanceTo(item.mesh.position) < 1.8) {
+          if (item.type === 'part' && !npc.parts[item.partKey]) {
+            npc.parts[item.partKey] = true; npc.partsMeshes[item.partKey].visible = true;
+            if (item.partKey === 'torso') npc.core.scale.setScalar(0.55);
+            state.score += 50; item.active = false; item.mesh.visible = false; item.respawn = 6;
+            registerMusicalEvent(392 + npc.idx * 40, `${npc.name} ${item.partLabel}`);
+            showToast(`${npc.name} equipou ${item.partLabel}!`);
+            updateHUD();
+          } else if (item.type === 'flag' && !npc.hasFlag) {
+            npc.hasFlag = true; npc.flag.visible = true;
+            item.active = false; item.mesh.visible = false; item.respawn = 10;
+            showToast(`${npc.name} capturou uma Flag!`);
+          }
+        }
+      }
+    }
+
+    // Dados 3D
+    diceMeshes.forEach((d, i) => {
+      if (d.spinTime > 0) {
+        d.spinTime -= rawDt;
+        d.mesh.rotation.x += d.vel.x * rawDt; d.mesh.rotation.y += d.vel.y * rawDt; d.mesh.rotation.z += d.vel.z * rawDt;
+      } else {
+        d.mesh.rotation.x += (d.targetRot.x - d.mesh.rotation.x) * Math.min(1, rawDt * 8);
+        d.mesh.rotation.z += (d.targetRot.z - d.mesh.rotation.z) * Math.min(1, rawDt * 8);
+        d.mesh.position.y = d.baseY + Math.sin(elapsed * 2 + i) * 0.1;
+      }
+    });
+
+    // Câmera
+    if (state.cameraMode === 'follow') {
+      const targetNpc = npcs[state.followIdx % npcs.length];
+      const look = targetNpc.root.position.clone().add(new THREE.Vector3(0, 1.0, 0));
+      const desired = look.clone().add(new THREE.Vector3(Math.sin(cam.yaw) * 10, 5.5, Math.cos(cam.yaw) * 10));
+      camera.position.lerp(desired, 0.08);
+      camera.lookAt(look);
+    } else {
+      if (!cam.drag) cam.yaw += rawDt * 0.08;
+      const cp = Math.cos(cam.pitch);
+      camera.position.set(Math.sin(cam.yaw) * cp * cam.dist, Math.sin(cam.pitch) * cam.dist, Math.cos(cam.yaw) * cp * cam.dist);
+      camera.lookAt(0, 0.5, 0);
+    }
+
+    drawVisualizer(now * 0.001);
+    renderer.render(scene, camera);
+  }
+
+  window.onload = function () {
+    updateHUD();
+    updatePlaylistUI();
+    showWikiArticle(0);
+    requestAnimationFrame(animate);
+  };
+})();
+</script>
+</body>
+</html>

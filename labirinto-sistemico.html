@@ -1,0 +1,1146 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Labirinto Sistêmico — Expedição Automática</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: 'Trebuchet MS', Verdana, sans-serif;
+      background: #070b18;
+      color: #e8ecf5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #070b18;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    button {
+      border: 1px solid #ffd76a;
+      border-radius: 9px;
+      padding: 9px 13px;
+      background: #ffd76a;
+      color: #3a2a00;
+      font: inherit;
+      font-size: .82rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      border-color: #2c3a63;
+      background: #141b33;
+      color: #e8ecf5;
+    }
+
+    button:hover,
+    button:focus-visible {
+      filter: brightness(1.12);
+      outline: 2px solid #7aa2ff;
+      outline-offset: 2px;
+    }
+
+    .hud-card,
+    .panel {
+      background: rgba(20, 27, 51, .94);
+      border: 1px solid #2c3a63;
+      border-radius: 13px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, .42);
+      backdrop-filter: blur(12px);
+    }
+
+    #hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 4;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .hud-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 104px;
+      padding: 8px 11px;
+      font-size: .74rem;
+    }
+
+    .hud-card strong,
+    .hud-card b {
+      color: #ffd76a;
+      font-size: .86rem;
+    }
+
+    .hud-card span {
+      color: #8fa0c5;
+    }
+
+    #hud-npcs {
+      flex: 1 1 260px;
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    #hud-npcs span {
+      font-weight: bold;
+      white-space: nowrap;
+    }
+
+    .hud-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .hud-actions button {
+      padding: 7px 9px;
+      font-size: .72rem;
+    }
+
+    .panel {
+      position: fixed;
+      z-index: 6;
+      width: min(570px, calc(100% - 32px));
+      padding: 24px;
+    }
+
+    #introPanel {
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+
+    #victory {
+      top: 50%;
+      left: 50%;
+      display: none;
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+
+    #fallback {
+      top: 50%;
+      left: 50%;
+      display: none;
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+
+    .eyebrow {
+      color: #67e8f9;
+      font-size: .72rem;
+      font-weight: bold;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2 {
+      margin: 8px 0 10px;
+      color: #ffd76a;
+    }
+
+    p {
+      color: #b7c3dc;
+      line-height: 1.5;
+    }
+
+    .progress {
+      height: 10px;
+      margin: 18px 0 12px;
+      overflow: hidden;
+      border: 1px solid #2c3a63;
+      border-radius: 999px;
+      background: #070b18;
+    }
+
+    #introProgress {
+      width: 0;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #39d353, #67e8f9, #ffd76a);
+      transition: width .15s linear;
+    }
+
+    #introFocus {
+      min-height: 24px;
+      margin-bottom: 18px;
+      color: #67e8f9;
+      font-size: .86rem;
+      font-weight: bold;
+    }
+
+    #toast {
+      position: fixed;
+      top: 112px;
+      left: 50%;
+      z-index: 8;
+      max-width: calc(100% - 32px);
+      padding: 9px 14px;
+      transform: translate(-50%, -8px);
+      border: 1px solid #ffd76a;
+      border-radius: 999px;
+      background: rgba(20, 27, 51, .96);
+      color: #ffd76a;
+      font-size: .8rem;
+      font-weight: bold;
+      text-align: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s, transform .2s;
+    }
+
+    #toast.show {
+      transform: translate(-50%, 0);
+      opacity: 1;
+    }
+
+    #help {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      z-index: 4;
+      max-width: calc(100% - 24px);
+      padding: 8px 11px;
+      color: #8fa0c5;
+      font-size: .72rem;
+      pointer-events: none;
+    }
+
+    @media (max-width: 760px) {
+      #hud {
+        gap: 5px;
+      }
+
+      .hud-card {
+        min-width: 82px;
+        padding: 6px 8px;
+      }
+
+      #hud-npcs {
+        order: 5;
+        flex-basis: 100%;
+      }
+
+      .hud-actions {
+        order: 6;
+      }
+
+      #toast {
+        top: 154px;
+      }
+
+      .panel {
+        padding: 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="hud">
+    <div class="hud-card">
+      <strong>LABIRINTO SISTÊMICO</strong>
+      <span id="hud-zone">Apresentação</span>
+    </div>
+    <div class="hud-card">
+      <span>Itens</span>
+      <b id="hud-items">0/12</b>
+    </div>
+    <div class="hud-card">
+      <span>Nível</span>
+      <b id="hud-level">1/3</b>
+    </div>
+    <div class="hud-card">
+      <span>Câmera</span>
+      <b id="hud-camera">Introdução</b>
+    </div>
+    <div class="hud-card" id="hud-npcs"></div>
+    <div class="hud-actions">
+      <button class="secondary" id="cameraBtn" type="button">Câmera: 1ª pessoa</button>
+      <button class="secondary" id="pauseBtn" type="button">Pausar</button>
+      <button class="secondary" id="resetBtn" type="button">Novo labirinto</button>
+    </div>
+  </div>
+
+  <section class="panel" id="introPanel">
+    <div class="eyebrow">APRESENTAÇÃO DO SISTEMA</div>
+    <h1>Labirinto Sistêmico</h1>
+    <p>Os corredores, os quatro ambientes e a equipe estão sendo formados. Durante a apresentação, o foco percorre cada NPC e sua responsabilidade.</p>
+    <div class="progress"><div id="introProgress"></div></div>
+    <div id="introFocus">Preparando o circuito...</div>
+    <button id="startBtn" type="button">Iniciar expedição</button>
+  </section>
+
+  <div id="toast" role="status"></div>
+
+  <section class="panel" id="victory">
+    <div class="eyebrow">EXPEDIÇÃO CONCLUÍDA</div>
+    <h2>Circuito completo!</h2>
+    <p id="victoryText"></p>
+    <button id="againBtn" type="button">Gerar nova expedição</button>
+  </section>
+
+  <section class="panel" id="fallback">
+    <h2>Não foi possível iniciar o 3D</h2>
+    <p>O Three.js não carregou. Verifique a conexão com o CDN e recarregue este arquivo.</p>
+  </section>
+
+  <div class="hud-card" id="help">WASD/setas: explorar · V: alternar câmera · P: pausar · Os NPCs coletam automaticamente</div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const container = document.getElementById('canvas-container');
+      const introPanel = document.getElementById('introPanel');
+      const introProgress = document.getElementById('introProgress');
+      const introFocus = document.getElementById('introFocus');
+      const startBtn = document.getElementById('startBtn');
+      const cameraBtn = document.getElementById('cameraBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const againBtn = document.getElementById('againBtn');
+      const victoryPanel = document.getElementById('victory');
+      const victoryText = document.getElementById('victoryText');
+      const toast = document.getElementById('toast');
+      const hudZone = document.getElementById('hud-zone');
+      const hudItems = document.getElementById('hud-items');
+      const hudLevel = document.getElementById('hud-level');
+      const hudCamera = document.getElementById('hud-camera');
+      const hudNpcs = document.getElementById('hud-npcs');
+
+      if (!window.THREE) {
+        introPanel.style.display = 'none';
+        document.getElementById('fallback').style.display = 'block';
+        return;
+      }
+
+      const SIZE = 15;
+      const CELL = 2.4;
+      const WALL_H = 2.2;
+      const ITEMS_PER_NPC = 3;
+      const TOTAL_ITEMS = 12;
+      const ZONES = [
+        { name: 'Habitacional', color: 0x22d3ee, wall: 0x17324a },
+        { name: 'Vias Globais', color: 0xfb923c, wall: 0x49301f },
+        { name: 'Comercial', color: 0xc084fc, wall: 0x38254d },
+        { name: 'Comunicação', color: 0x34d399, wall: 0x174438 }
+      ];
+      const NPC_DEFS = [
+        { name: 'AZUL', color: 0x22d3ee, css: '#22d3ee', item: 'Pernas', zone: 0 },
+        { name: 'LARANJA', color: 0xfb923c, css: '#fb923c', item: 'Tronco', zone: 1 },
+        { name: 'VIOLETA', color: 0xc084fc, css: '#c084fc', item: 'Braços', zone: 2 },
+        { name: 'ESMERALDA', color: 0x34d399, css: '#34d399', item: 'Cabeça', zone: 3 }
+      ];
+      const QUADRANTS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x070b18);
+      scene.fog = new THREE.FogExp2(0x070b18, 0.017);
+
+      const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 220);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      scene.add(new THREE.HemisphereLight(0xa5b4fc, 0x090d16, 1.05));
+      const sun = new THREE.DirectionalLight(0xe0e7ff, 1.1);
+      sun.position.set(16, 28, 18);
+      sun.castShadow = true;
+      scene.add(sun);
+
+      const mazeGroup = new THREE.Group();
+      const circuitGroup = new THREE.Group();
+      const itemGroup = new THREE.Group();
+      const npcGroup = new THREE.Group();
+      scene.add(mazeGroup, circuitGroup, itemGroup, npcGroup);
+
+      let grid = [];
+      let walls = [];
+      let circuit = [];
+      let circuitPoints = [];
+      let circuitSegments = [];
+      let circuitTotal = 0;
+      let npcs = [];
+      let items = [];
+      let player = { x: 0, z: 0, angle: 0 };
+      let playerMesh = null;
+      let phase = 'intro';
+      let paused = false;
+      let introTime = 0;
+      let generation = 0;
+      let introFocusIndex = 0;
+      let cameraMode = 'first';
+      let cameraTransition = 1;
+      let cameraFrom = null;
+      let cameraTarget = new THREE.Vector3();
+      let cameraTimer = 0;
+      let autoCameraDone = false;
+      let score = 0;
+      let collected = 0;
+      let level = 1;
+      let hudTimer = 0;
+      let toastTimer = null;
+      const keys = {};
+
+      const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+      const mod = (value, divisor) => ((value % divisor) + divisor) % divisor;
+      const smooth = value => value * value * (3 - 2 * value);
+
+      function shuffled(array) {
+        for (let index = array.length - 1; index > 0; index--) {
+          const target = Math.floor(Math.random() * (index + 1));
+          [array[index], array[target]] = [array[target], array[index]];
+        }
+        return array;
+      }
+
+      function cellToWorld(x, y, height = 0) {
+        return new THREE.Vector3((x - (SIZE - 1) / 2) * CELL, height, (y - (SIZE - 1) / 2) * CELL);
+      }
+
+      function worldToCell(x, z) {
+        return {
+          x: Math.floor(x / CELL + SIZE / 2),
+          y: Math.floor(z / CELL + SIZE / 2)
+        };
+      }
+
+      function zoneForCell(x, y) {
+        const middle = SIZE / 2;
+        if (x < middle && y < middle) return 0;
+        if (x >= middle && y < middle) return 1;
+        if (x >= middle && y >= middle) return 2;
+        return 3;
+      }
+
+      function generateMaze() {
+        grid = Array.from({ length: SIZE }, () => Array(SIZE).fill(1));
+        const stack = [[1, 1]];
+        grid[1][1] = 0;
+
+        while (stack.length) {
+          const [x, y] = stack[stack.length - 1];
+          const directions = shuffled([[0, -2], [0, 2], [-2, 0], [2, 0]]);
+          let moved = false;
+
+          for (const [dx, dy] of directions) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx > 0 && ny > 0 && nx < SIZE - 1 && ny < SIZE - 1 && grid[ny][nx] === 1) {
+              grid[ny][nx] = 0;
+              grid[y + dy / 2][x + dx / 2] = 0;
+              stack.push([nx, ny]);
+              moved = true;
+              break;
+            }
+          }
+
+          if (!moved) stack.pop();
+        }
+
+        for (let attempt = 0; attempt < 18; attempt++) {
+          const x = 1 + Math.floor(Math.random() * (SIZE - 2));
+          const y = 1 + Math.floor(Math.random() * (SIZE - 2));
+          const horizontal = grid[y][x - 1] === 0 && grid[y][x + 1] === 0;
+          const vertical = grid[y - 1][x] === 0 && grid[y + 1][x] === 0;
+          if (grid[y][x] === 1 && (horizontal || vertical)) grid[y][x] = 0;
+        }
+      }
+
+      function findPath(start, end) {
+        const key = point => `${point[0]},${point[1]}`;
+        const queue = [start];
+        const cameFrom = new Map();
+        cameFrom.set(key(start), null);
+
+        for (let head = 0; head < queue.length; head++) {
+          const current = queue[head];
+          if (current[0] === end[0] && current[1] === end[1]) break;
+
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = current[0] + dx;
+            const ny = current[1] + dy;
+            const nextKey = `${nx},${ny}`;
+            if (nx < 0 || ny < 0 || nx >= SIZE || ny >= SIZE || grid[ny][nx] === 1 || cameFrom.has(nextKey)) continue;
+            cameFrom.set(nextKey, current);
+            queue.push([nx, ny]);
+          }
+        }
+
+        if (!cameFrom.has(key(end))) return null;
+        const path = [];
+        let current = end;
+        while (current) {
+          path.push(current);
+          current = cameFrom.get(key(current));
+        }
+        return path.reverse();
+      }
+
+      function buildCircuit() {
+        const waypoints = [[1, 1], [SIZE - 2, 1], [SIZE - 2, SIZE - 2], [1, SIZE - 2]];
+        const cells = [];
+
+        for (let index = 0; index < waypoints.length; index++) {
+          const segment = findPath(waypoints[index], waypoints[(index + 1) % waypoints.length]);
+          if (!segment) continue;
+          if (cells.length) segment.shift();
+          cells.push(...segment);
+        }
+
+        circuit = [];
+        for (const cell of cells) {
+          const previous = circuit[circuit.length - 1];
+          if (!previous || previous[0] !== cell[0] || previous[1] !== cell[1]) circuit.push(cell);
+        }
+
+        if (circuit.length > 1) {
+          const first = circuit[0];
+          const last = circuit[circuit.length - 1];
+          if (first[0] === last[0] && first[1] === last[1]) circuit.pop();
+        }
+
+        if (circuit.length < 2) circuit = [[1, 1], [1, SIZE - 2], [SIZE - 2, SIZE - 2], [SIZE - 2, 1]];
+        circuitPoints = circuit.map(([x, y]) => cellToWorld(x, y, 0.08));
+        circuitSegments = circuitPoints.map((point, index) => {
+          const next = circuitPoints[(index + 1) % circuitPoints.length];
+          return { a: point, b: next, length: point.distanceTo(next) };
+        });
+        circuitTotal = circuitSegments.reduce((total, segment) => total + segment.length, 0);
+      }
+
+      function getCircuitPoint(progress) {
+        if (!circuitSegments.length || circuitTotal <= 0) return new THREE.Vector3();
+        let distance = mod(progress, 1) * circuitTotal;
+        let index = 0;
+
+        while (index < circuitSegments.length && distance > circuitSegments[index].length) {
+          distance -= circuitSegments[index].length;
+          index++;
+        }
+
+        if (index >= circuitSegments.length) return circuitPoints[0].clone();
+        const segment = circuitSegments[index];
+        const amount = segment.length > 0 ? clamp(distance / segment.length, 0, 1) : 0;
+        return segment.a.clone().lerp(segment.b, amount);
+      }
+
+      function clearGroup(group) {
+        const geometries = new Set();
+        const materials = new Set();
+        const textures = new Set();
+
+        while (group.children.length) {
+          const child = group.children[0];
+          group.remove(child);
+          child.traverse(object => {
+            if (object.geometry && !geometries.has(object.geometry)) {
+              geometries.add(object.geometry);
+              object.geometry.dispose();
+            }
+            if (object.material) {
+              const objectMaterials = Array.isArray(object.material) ? object.material : [object.material];
+              objectMaterials.forEach(material => {
+                if (materials.has(material)) return;
+                materials.add(material);
+                if (material.map && !textures.has(material.map)) {
+                  textures.add(material.map);
+                  material.map.dispose();
+                }
+                material.dispose();
+              });
+            }
+          });
+        }
+      }
+
+      function makeLabel(text, color) {
+        const labelCanvas = document.createElement('canvas');
+        labelCanvas.width = 256;
+        labelCanvas.height = 64;
+        const context = labelCanvas.getContext('2d');
+        context.fillStyle = 'rgba(7, 11, 24, .88)';
+        context.fillRect(0, 0, 256, 64);
+        context.strokeStyle = color;
+        context.lineWidth = 3;
+        context.strokeRect(2, 2, 252, 60);
+        context.font = 'bold 28px Trebuchet MS';
+        context.textAlign = 'center';
+        context.fillStyle = color;
+        context.fillText(text, 128, 41);
+        const texture = new THREE.CanvasTexture(labelCanvas);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
+        sprite.scale.set(2.25, 0.56, 1);
+        return sprite;
+      }
+
+      function createNPC(definition, index) {
+        const root = new THREE.Group();
+        const material = new THREE.MeshStandardMaterial({ color: definition.color, roughness: 0.3, metalness: 0.35 });
+        const core = new THREE.Mesh(
+          new THREE.SphereGeometry(0.25, 16, 12),
+          new THREE.MeshStandardMaterial({ color: definition.color, emissive: definition.color, emissiveIntensity: 0.8 })
+        );
+        core.position.y = 0.78;
+        root.add(core);
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.66, 0.34), material);
+        body.position.y = 0.43;
+        body.castShadow = true;
+        root.add(body);
+
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.23, 16, 12),
+          new THREE.MeshStandardMaterial({ color: 0xf1d0b0, roughness: 0.6 })
+        );
+        head.position.y = 1.25;
+        root.add(head);
+
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.55, 0.035, 8, 24),
+          new THREE.MeshBasicMaterial({ color: definition.color, transparent: true, opacity: 0.85 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.08;
+        ring.visible = false;
+        root.add(ring);
+
+        const label = makeLabel(definition.name, definition.css);
+        label.position.y = 1.72;
+        root.add(label);
+
+        const aimGeometry = new THREE.BufferGeometry();
+        const aimLine = new THREE.Line(
+          aimGeometry,
+          new THREE.LineDashedMaterial({ color: definition.color, dashSize: 0.25, gapSize: 0.18, transparent: true, opacity: 0.48 })
+        );
+        aimLine.visible = false;
+        npcGroup.add(aimLine);
+        npcGroup.add(root);
+
+        return {
+          index,
+          name: definition.name,
+          color: definition.color,
+          css: definition.css,
+          item: definition.item,
+          zone: definition.zone,
+          root,
+          ring,
+          aimLine,
+          progress: index * 0.25,
+          speed: 0.012 + index * 0.001,
+          collected: 0,
+          target: null,
+          idle: false
+        };
+      }
+
+      function buildWorld() {
+        clearGroup(mazeGroup);
+        clearGroup(circuitGroup);
+        clearGroup(itemGroup);
+        clearGroup(npcGroup);
+        walls = [];
+        npcs = [];
+        items = [];
+        generateMaze();
+        buildCircuit();
+
+        const floor = new THREE.Mesh(
+          new THREE.PlaneGeometry(SIZE * CELL, SIZE * CELL),
+          new THREE.MeshStandardMaterial({ color: 0x101a30, roughness: 0.9 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.y = -0.08;
+        floor.receiveShadow = true;
+        mazeGroup.add(floor);
+
+        const gridHelper = new THREE.GridHelper(SIZE * CELL, SIZE, 0x263754, 0x172238);
+        gridHelper.position.y = -0.04;
+        mazeGroup.add(gridHelper);
+
+        ZONES.forEach((zone, index) => {
+          const [qx, qy] = QUADRANTS[index];
+          const plane = new THREE.Mesh(
+            new THREE.PlaneGeometry(SIZE * CELL / 2, SIZE * CELL / 2),
+            new THREE.MeshBasicMaterial({ color: zone.color, transparent: true, opacity: 0.075, depthWrite: false })
+          );
+          plane.rotation.x = -Math.PI / 2;
+          plane.position.set(qx * SIZE * CELL / 4, -0.05, qy * SIZE * CELL / 4);
+          mazeGroup.add(plane);
+        });
+
+        const wallGeometry = new THREE.BoxGeometry(CELL, WALL_H, CELL);
+        const wallMaterials = ZONES.map(zone => new THREE.MeshStandardMaterial({ color: zone.wall, roughness: 0.72, metalness: 0.16 }));
+
+        for (let y = 0; y < SIZE; y++) {
+          for (let x = 0; x < SIZE; x++) {
+            if (grid[y][x] !== 1) continue;
+            const wall = new THREE.Mesh(wallGeometry, wallMaterials[zoneForCell(x, y)]);
+            wall.position.copy(cellToWorld(x, y, WALL_H / 2));
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            wall.visible = false;
+            wall.scale.y = 0.001;
+            mazeGroup.add(wall);
+            walls.push(wall);
+          }
+        }
+        shuffled(walls);
+
+        const linePoints = circuitPoints.map(point => point.clone());
+        if (linePoints.length) linePoints.push(linePoints[0].clone());
+        const circuitLine = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(linePoints),
+          new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.78 })
+        );
+        circuitGroup.add(circuitLine);
+
+        const anchorStep = Math.max(1, Math.floor(circuitPoints.length / 24));
+        for (let index = 0; index < circuitPoints.length; index += anchorStep) {
+          const anchor = new THREE.Mesh(
+            new THREE.SphereGeometry(0.09, 8, 6),
+            new THREE.MeshBasicMaterial({ color: 0x67e8f9 })
+          );
+          anchor.position.copy(circuitPoints[index]);
+          anchor.position.y = 0.12;
+          circuitGroup.add(anchor);
+        }
+
+        NPC_DEFS.forEach((definition, npcIndex) => {
+          for (let itemIndex = 0; itemIndex < ITEMS_PER_NPC; itemIndex++) {
+            const progress = mod(npcIndex * 0.25 + 0.06 + itemIndex * 0.055, 1);
+            const position = getCircuitPoint(progress);
+            position.y = 0.65;
+            const mesh = new THREE.Mesh(
+              new THREE.OctahedronGeometry(0.32),
+              new THREE.MeshStandardMaterial({ color: definition.color, emissive: definition.color, emissiveIntensity: 0.7, roughness: 0.25 })
+            );
+            mesh.position.copy(position);
+            mesh.rotation.y = Math.random() * Math.PI;
+            itemGroup.add(mesh);
+            items.push({ owner: npcIndex, progress, collected: false, mesh, type: definition.item });
+          }
+        });
+
+        NPC_DEFS.forEach((definition, index) => npcs.push(createNPC(definition, index)));
+        npcs.forEach(npc => {
+          const position = getCircuitPoint(npc.progress);
+          npc.root.position.copy(position);
+          npc.root.visible = false;
+        });
+
+        playerMesh = new THREE.Group();
+        const playerBody = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.85, 0.38),
+          new THREE.MeshStandardMaterial({ color: 0xffd76a, roughness: 0.35, metalness: 0.25 })
+        );
+        playerBody.position.y = 0.52;
+        playerBody.castShadow = true;
+        playerMesh.add(playerBody);
+        const playerHead = new THREE.Mesh(
+          new THREE.SphereGeometry(0.25, 16, 12),
+          new THREE.MeshStandardMaterial({ color: 0xffe7a3 })
+        );
+        playerHead.position.y = 1.18;
+        playerMesh.add(playerHead);
+        playerMesh.visible = false;
+        npcGroup.add(playerMesh);
+
+        const start = circuitPoints[0] || new THREE.Vector3();
+        player = { x: start.x, z: start.z, angle: 0 };
+        playerMesh.position.set(player.x, 0, player.z);
+        circuitGroup.visible = false;
+        itemGroup.visible = false;
+      }
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('show'), 2300);
+      }
+
+      function updateHUD() {
+        hudItems.textContent = `${collected}/${TOTAL_ITEMS}`;
+        hudLevel.textContent = `${level}/3`;
+        hudCamera.textContent = phase === 'intro' ? 'Introdução' : cameraMode === 'first' ? '1ª pessoa' : '3ª pessoa';
+        const playerCell = worldToCell(player.x, player.z);
+        hudZone.textContent = phase === 'intro' ? 'Apresentação' : ZONES[zoneForCell(playerCell.x, playerCell.y)].name;
+        hudNpcs.innerHTML = npcs.map(npc => `<span style="color:${npc.css}">${npc.name} ${npc.collected}/${ITEMS_PER_NPC}${npc.idle ? ' · idle' : ''}</span>`).join('');
+      }
+
+      function updateCameraButton() {
+        cameraBtn.textContent = cameraMode === 'first' ? 'Câmera: 1ª pessoa' : 'Câmera: 3ª pessoa';
+      }
+
+      function firstPose() {
+        const forward = new THREE.Vector3(Math.sin(player.angle), 0, Math.cos(player.angle));
+        return {
+          position: new THREE.Vector3(player.x, 1.65, player.z),
+          target: new THREE.Vector3(player.x, 1.35, player.z).add(forward.multiplyScalar(8))
+        };
+      }
+
+      function thirdPose() {
+        const forward = new THREE.Vector3(Math.sin(player.angle), 0, Math.cos(player.angle));
+        return {
+          position: new THREE.Vector3(player.x - forward.x * 12, 10, player.z - forward.z * 12),
+          target: new THREE.Vector3(player.x + forward.x * 4, 0.4, player.z + forward.z * 4)
+        };
+      }
+
+      function desiredPose() {
+        return cameraMode === 'first' ? firstPose() : thirdPose();
+      }
+
+      function changeCamera(mode) {
+        if (phase !== 'playing' || mode === cameraMode) return;
+        cameraFrom = { position: camera.position.clone(), target: cameraTarget.clone() };
+        cameraMode = mode;
+        cameraTransition = 0;
+        autoCameraDone = true;
+        playerMesh.visible = mode === 'third';
+        updateCameraButton();
+        updateHUD();
+        showToast(mode === 'third' ? 'Terceira pessoa · circuito em foco distante' : 'Primeira pessoa · exploração do labirinto');
+      }
+
+      function updateCamera(dt) {
+        const desired = desiredPose();
+        if (cameraTransition < 1 && cameraFrom) {
+          cameraTransition = clamp(cameraTransition + dt / 2.2, 0, 1);
+          const amount = smooth(cameraTransition);
+          camera.position.lerpVectors(cameraFrom.position, desired.position, amount);
+          cameraTarget.lerpVectors(cameraFrom.target, desired.target, amount);
+        } else {
+          camera.position.copy(desired.position);
+          cameraTarget.copy(desired.target);
+        }
+        camera.lookAt(cameraTarget);
+      }
+
+      function updateIntroCamera() {
+        const angle = introTime * 0.18;
+        const orbitPosition = new THREE.Vector3(Math.sin(angle) * 24, 20, Math.cos(angle) * 24);
+        const focused = npcs[introFocusIndex];
+        const focusPosition = focused ? focused.root.position : new THREE.Vector3();
+        const focusWeight = clamp((introTime - 2.5) / 3, 0, 1) * 0.58;
+        const npcCamera = new THREE.Vector3(focusPosition.x + 7, 7, focusPosition.z + 7);
+        const npcTarget = new THREE.Vector3(focusPosition.x, 1, focusPosition.z);
+        camera.position.copy(orbitPosition.lerp(npcCamera, focusWeight));
+        cameraTarget.set(0, 0, 0).lerp(npcTarget, focusWeight);
+        camera.lookAt(cameraTarget);
+      }
+
+      function updateIntro(dt) {
+        introTime += dt;
+        generation = clamp(introTime / 5, 0, 1);
+        const revealPosition = generation * walls.length;
+
+        walls.forEach((wall, index) => {
+          const amount = clamp(revealPosition - index, 0, 1);
+          wall.visible = amount > 0;
+          wall.scale.y = Math.max(0.001, amount);
+          wall.position.y = WALL_H * amount / 2;
+        });
+
+        circuitGroup.visible = generation > 0.62;
+        itemGroup.visible = generation > 0.72;
+        introFocusIndex = Math.floor(introTime / 1.7) % npcs.length;
+        npcs.forEach((npc, index) => {
+          npc.root.visible = generation > 0.45;
+          npc.root.position.y = 0.05 + Math.sin(introTime * 2 + index) * 0.04;
+          npc.ring.visible = index === introFocusIndex && generation > 0.45;
+          npc.aimLine.visible = false;
+        });
+
+        const focused = npcs[introFocusIndex];
+        if (focused) introFocus.textContent = `Foco: ${focused.name} · ${focused.item} · ambiente ${ZONES[focused.zone].name}`;
+        introProgress.style.width = `${generation * 100}%`;
+        updateIntroCamera();
+      }
+
+      function startGame() {
+        if (phase !== 'intro') return;
+        generation = 1;
+        walls.forEach(wall => {
+          wall.visible = true;
+          wall.scale.y = 1;
+          wall.position.y = WALL_H / 2;
+        });
+        circuitGroup.visible = true;
+        itemGroup.visible = true;
+        npcs.forEach(npc => {
+          npc.root.visible = true;
+          npc.ring.visible = false;
+        });
+        phase = 'playing';
+        paused = false;
+        pauseBtn.textContent = 'Pausar';
+        introPanel.style.display = 'none';
+        victoryPanel.style.display = 'none';
+        cameraMode = 'first';
+        cameraTransition = 1;
+        cameraFrom = null;
+        cameraTimer = 0;
+        autoCameraDone = false;
+        playerMesh.visible = false;
+        updateCameraButton();
+        updateHUD();
+        updateCamera(0);
+        showToast('Primeira pessoa ativada · a câmera se afastará em 5 segundos');
+      }
+
+      function isWallAt(x, z) {
+        const cell = worldToCell(x, z);
+        if (cell.x < 0 || cell.y < 0 || cell.x >= SIZE || cell.y >= SIZE) return true;
+        return grid[cell.y][cell.x] === 1;
+      }
+
+      function canOccupy(x, z) {
+        const radius = 0.32;
+        return !isWallAt(x - radius, z) && !isWallAt(x + radius, z) && !isWallAt(x, z - radius) && !isWallAt(x, z + radius);
+      }
+
+      function updatePlayer(dt) {
+        let dx = 0;
+        let dz = 0;
+        if (keys.w || keys.arrowup) dz -= 1;
+        if (keys.s || keys.arrowdown) dz += 1;
+        if (keys.a || keys.arrowleft) dx -= 1;
+        if (keys.d || keys.arrowright) dx += 1;
+
+        if ((dx || dz) && dt > 0) {
+          const length = Math.hypot(dx, dz);
+          const speed = 4.2 * dt;
+          const nx = player.x + dx / length * speed;
+          const nz = player.z + dz / length * speed;
+          if (canOccupy(nx, player.z)) player.x = nx;
+          if (canOccupy(player.x, nz)) player.z = nz;
+          player.angle = Math.atan2(dx, dz);
+        }
+
+        playerMesh.position.set(player.x, 0, player.z);
+        playerMesh.rotation.y = player.angle;
+      }
+
+      function forwardDistance(from, to) {
+        return mod(to - from, 1);
+      }
+
+      function collectItem(npc, item) {
+        if (item.collected) return;
+        item.collected = true;
+        item.mesh.visible = false;
+        npc.collected++;
+        collected++;
+        score += 100;
+
+        const badge = new THREE.Mesh(
+          new THREE.SphereGeometry(0.09, 8, 6),
+          new THREE.MeshBasicMaterial({ color: npc.color })
+        );
+        badge.position.set((npc.collected - 2) * 0.22, 1.58, 0);
+        npc.root.add(badge);
+
+        const nextLevel = Math.min(3, 1 + Math.floor(collected / 4));
+        if (nextLevel !== level) {
+          level = nextLevel;
+          showToast(`Nível ${level} liberado · ${npc.name} coletou ${item.type}`);
+        } else {
+          showToast(`${npc.name} coletou ${item.type} · ${collected}/${TOTAL_ITEMS}`);
+        }
+
+        updateHUD();
+        if (collected >= TOTAL_ITEMS) showVictory();
+      }
+
+      function updateNPCs(dt) {
+        if (dt <= 0) return;
+
+        npcs.forEach(npc => {
+          const candidates = items.filter(item => item.owner === npc.index && !item.collected);
+          const step = npc.speed * dt;
+
+          if (candidates.length) {
+            candidates.sort((a, b) => forwardDistance(npc.progress, a.progress) - forwardDistance(npc.progress, b.progress));
+            npc.target = candidates[0];
+            npc.idle = false;
+            const distance = forwardDistance(npc.progress, npc.target.progress);
+            if (distance <= step + 0.003) {
+              npc.progress = npc.target.progress;
+              collectItem(npc, npc.target);
+            } else {
+              npc.progress = mod(npc.progress + step, 1);
+            }
+          } else {
+            npc.target = null;
+            npc.idle = true;
+            npc.progress = mod(npc.progress + step * 0.55, 1);
+          }
+
+          const position = getCircuitPoint(npc.progress);
+          const next = getCircuitPoint(npc.progress + 0.002);
+          npc.root.position.copy(position);
+          npc.root.position.y = 0.05 + Math.sin(performance.now() * 0.003 + npc.index) * 0.04;
+          npc.root.lookAt(next.x, npc.root.position.y, next.z);
+
+          if (npc.target && !npc.target.collected) {
+            const start = npc.root.position.clone();
+            start.y = 0.25;
+            npc.aimLine.geometry.setFromPoints([start, npc.target.mesh.position.clone()]);
+            npc.aimLine.computeLineDistances();
+            npc.aimLine.visible = true;
+          } else {
+            npc.aimLine.visible = false;
+          }
+        });
+      }
+
+      function showVictory() {
+        phase = 'victory';
+        victoryText.textContent = `${TOTAL_ITEMS} itens localizados e ${score} pontos. Os quatro NPCs cumpriram suas missões de forma automática.`;
+        victoryPanel.style.display = 'block';
+        updateHUD();
+      }
+
+      function updateVictoryCamera(time) {
+        const angle = time * 0.00018;
+        camera.position.set(Math.sin(angle) * 25, 21, Math.cos(angle) * 25);
+        camera.lookAt(0, 0, 0);
+      }
+
+      function resetGame() {
+        phase = 'intro';
+        paused = false;
+        introTime = 0;
+        generation = 0;
+        introFocusIndex = 0;
+        cameraMode = 'first';
+        cameraTransition = 1;
+        cameraFrom = null;
+        cameraTimer = 0;
+        autoCameraDone = false;
+        score = 0;
+        collected = 0;
+        level = 1;
+        hudTimer = 0;
+        pauseBtn.textContent = 'Pausar';
+        victoryPanel.style.display = 'none';
+        introPanel.style.display = 'block';
+        startBtn.textContent = 'Iniciar expedição';
+        buildWorld();
+        updateCameraButton();
+        updateHUD();
+      }
+
+      function togglePause() {
+        if (phase !== 'playing') return;
+        paused = !paused;
+        pauseBtn.textContent = paused ? 'Continuar' : 'Pausar';
+        showToast(paused ? 'Simulação pausada' : 'Simulação continuando');
+      }
+
+      startBtn.addEventListener('click', startGame);
+      cameraBtn.addEventListener('click', () => changeCamera(cameraMode === 'first' ? 'third' : 'first'));
+      pauseBtn.addEventListener('click', togglePause);
+      resetBtn.addEventListener('click', resetGame);
+      againBtn.addEventListener('click', resetGame);
+
+      window.addEventListener('keydown', event => {
+        const key = event.key.toLowerCase();
+        keys[key] = true;
+        if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
+        if (key === 'v') changeCamera(cameraMode === 'first' ? 'third' : 'first');
+        if (key === 'p') togglePause();
+      });
+      window.addEventListener('keyup', event => {
+        keys[event.key.toLowerCase()] = false;
+      });
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      let lastTime = performance.now();
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const rawDt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const dt = paused ? 0 : rawDt;
+
+        if (phase === 'intro') {
+          updateIntro(rawDt);
+        } else if (phase === 'playing') {
+          updatePlayer(dt);
+          updateNPCs(dt);
+          if (!autoCameraDone) {
+            cameraTimer += dt;
+            if (cameraTimer >= 5) {
+              autoCameraDone = true;
+              changeCamera('third');
+            }
+          }
+          updateCamera(dt);
+          hudTimer += rawDt;
+          if (hudTimer >= 0.2) {
+            updateHUD();
+            hudTimer = 0;
+          }
+        } else if (phase === 'victory') {
+          updateVictoryCamera(now);
+        }
+
+        itemGroup.children.forEach(mesh => {
+          if (mesh.visible) mesh.rotation.y += rawDt * 1.6;
+        });
+        renderer.render(scene, camera);
+      }
+
+      resetGame();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>

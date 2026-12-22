@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Códices 3D — Labirinto de Eletrozerax (WebGL)</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1020;font-family:'Trebuchet MS',Verdana,sans-serif}
+  #gl{width:100%;height:100%;display:block}
+  .hud{position:fixed;top:10px;left:10px;background:rgba(20,27,51,.92);border:2px solid #2c3a63;border-radius:10px;padding:8px 12px;color:#e8ecf5;font-size:.85rem;display:flex;gap:12px;align-items:center;flex-wrap:wrap;z-index:6}
+  .hud b{color:#ffd76a}
+  .track{width:100px;height:10px;background:#0b1020;border:1px solid #2c3a63;border-radius:6px;display:inline-block;vertical-align:middle}
+  .fill{height:100%;background:linear-gradient(90deg,#39d353,#ffd76a);border-radius:6px}
+  button{background:#ffd76a;color:#3a2a00;font-weight:bold;border:none;border-radius:8px;padding:5px 10px;cursor:pointer;font-size:.78rem}
+  button.ghost{background:#2c3a63;color:#e8ecf5}
+  #balloon{position:fixed;display:none;max-width:320px;background:#141b33;border:2px solid #ffd76a;border-radius:12px;padding:10px 14px;color:#e8ecf5;font-size:.82rem;transform:translate(-50%,-110%);box-shadow:0 4px 16px rgba(0,0,0,.5);z-index:5}
+  #balloon .who{color:#ffd76a;font-weight:bold}
+  #balloon .opts{margin-top:6px;display:flex;flex-direction:column;gap:6px}
+  #balloon .opt{text-align:left;background:#0b1020;border:1px solid #2c3a63;color:#e8ecf5;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:.8rem}
+  #balloon .opt:hover{border-color:#ffd76a}
+  #balloon .opt.correct{border-color:#39d353;color:#39d353}
+  #balloon .opt.wrong{border-color:#ff6b6b;color:#ff6b6b}
+  #chat{position:fixed;bottom:10px;left:10px;display:flex;z-index:6}
+  #chatIn{width:300px;background:rgba(20,27,51,.92);border:1px solid #2c3a63;color:#e8ecf5;padding:8px 10px;font-size:.8rem;outline:none;border-radius:8px 0 0 8px}
+  #chat button{border-radius:0 8px 8px 0}
+  #log{position:fixed;bottom:44px;left:10px;color:#8fa0c5;font-size:.75rem;max-width:55vw;z-index:6}
+  .float{position:fixed;font-weight:bold;pointer-events:none;animation:up 1s ease-out forwards;z-index:9;font-size:1.1rem}
+  @keyframes up{to{transform:translateY(-60px);opacity:0}}
+  #victory{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,20,.9);z-index:20}
+  #victory .panel{background:#141b33;border:3px solid #ffd76a;border-radius:14px;max-width:640px;max-height:90vh;overflow:auto;padding:20px;color:#e8ecf5;font-size:.85rem}
+  #victory a{color:#7aa2ff}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div class="hud">
+  <span>❤️ <span id="hpT">100</span> <span class="track"><span class="fill" id="hpB" style="display:inline-block;width:100%"></span></span></span>
+  <span>⭐ Nv <b id="lvl">1</b></span>
+  <span>✨ <b id="xp">0</b></span>
+  <span>📜 <b id="done">0</b>/41</span>
+  <button class="ghost" id="resetBtn">↺ Novo labirinto</button>
+</div>
+<div id="balloon"></div>
+<div id="log">WASD/setas movem. Colida com um cubo vermelho para abrir a batalha.</div>
+<div id="chat"><input id="chatIn" placeholder="Responder pelo chat… (1/2/3 ou texto)" autocomplete="off"/><button id="chatBtn">Enviar</button></div>
+<div id="victory"><div class="panel"><h2 style="color:#ffd76a">👑 Labirinto Conquistado!</h2><p>Os 41 objetos foram vencidos. Créditos — os 41 mestres desta jornada:</p><div id="credits"></div><button onclick="document.getElementById('victory').style.display='none'">Encerrar ✨</button></div></div>
+<script>
+/* ============ DADOS DAS 41 FASES ============ */
+const R =  const R = [ {realm:"🏝️ Vila Iniciante — Onde tudo começa", desc:"Aprenda os fundamentos antes de pegar a espada.", phases:[  {r:"Universidade-Livre/ciencia-da-computacao",npc:"A Coruja da Universidade Livre",av:"🦉",lore:"“Todo herói começa pelo currículo. Aqui ninguém te cobra mensalidade, só curiosidade.”",q:"Qual é a proposta deste repositório?",o:["Um curso pago de faculdade","Um caminho gratuito e autodidata de Ciência da Computação","Um emulador de jogos"],a:1},  {r:"levxyca/diciotech",npc:"Levxy, a Escriba de Termos",av:"📖",lore:"“Palavra que você não entende vira chefe invisível. Eu traduzo monstros técnicos em português claro.”",q:"O que é o Diciotech?",o:["Um dicionário tech colaborativo e open source","Um antivírus","Um framework CSS"],a:0},  {r:"kvnol/aprenda-frontend",npc:"Kvnol, o Cartógrafo da Interface",av:"🗺️",lore:"“A interface é a taverna onde o jogador entra. Aprenda a construí-la e nunca falte mesa.”",q:"Aprenda-frontend serve para…",o:["Mineração de cripto","Centralizar conhecimento sobre front-end em português","Controlar drones"],a:1},  {r:"felipeorlando/aprenda-rubyonrails",npc:"Felipe, o Ferreiro Ruby",av:"🔨",lore:"“Rails forja rápido: convenção sobre configuração. Bata o metal, herói.”",q:"Este repositório reúne recursos para aprender…",o:["Ruby e Ruby on Rails","Perl","Delphi"],a:0},  {r:"felipefialho/frontend-challenges",npc:"Fialho, o Mestre dos Desafios",av:"🎯",lore:"“Treine com os desafios que as empresas realmente usam. O calabouço de hoje é a entrevista de amanhã.”",q:"O que você encontra no frontend-challenges?",o:["Vagas pagas","Desafios open source de empresas do mundo todo","Um jogo multiplayer"],a:1},  {r:"github/brasil",npc:"O Arauto do Octogato",av:"🐙",lore:"“A guilda oficial do GitHub no Brasil: eventos, recursos e comunidade. Nenhuma jornada é solo de verdade.”",q:"github/brasil é…",o:["Um banco de dados do governo","Recursos oficiais do GitHub para a comunidade tech do Brasil","Uma loja de skins"],a:1} ]}, {realm:"🛠️ Forja das Ferramentas — Armas do aventureiro", desc:"Equipe-se: build, releases e listas lendárias.", phases:[  {r:"avelino/awesome-go",npc:"Avelino, o Curador Lendário",av:"📚",lore:"“200 mil estrelas não se constroem sozinhas: é a maior lista curada do ecossistema Go.”",q:"O awesome-go é…",o:["Um compilador","Uma lista curada de frameworks e bibliotecas Go","Um jogo de tabuleiro"],a:1},  {r:"ellisonleao/magictools",npc:"Ellison, o Mago dos Games",av:"🧙",lore:"“Quer forjar mundos? Minha lista tem engines, arte e áudio para fazer mágica acontecer.”",q:"O magictools cataloga…",o:["Ferramentas de desenvolvimento de jogos","Peças de carro","Receitas culinárias"],a:0},  {r:"go-task/task",npc:"Task, o Golem Forjador",av:"🗿",lore:"“Make envelheceu. Meus Taskfiles em YAML constroem rápido em qualquer plataforma.”",q:"Task (go-task) é…",o:["Um gerenciador de tarefas de build multiplataforma inspirado no Make","Um app de lista de compras","Um editor de vídeo"],a:0},  {r:"goreleaser/goreleaser",npc:"GoReleaser, o Alquimista de Releases",av:"⚗️",lore:"“Um comando: compila, empacota, assina e publica. Releases não precisam ser ritual sangrento.”",q:"O GoReleaser automatiza…",o:["Deploys de banco de dados","Engenharia de releases de binários","Testes de interface"],a:1},  {r:"alt-art/commit",npc:"Alt, o Guardião dos Commits",av:"✍️",lore:"“Mensagem de commit vergonhosa atrai Bug sombrio. Meus templates te guiam em qualquer terminal.”",q:"alt-art/commit orienta…",o:["Mensagens de commit por template via CLI","Deploy em nuvem","Design de logotipos"],a:0},  {r:"devhubapp/devhub",npc:"DevHub, o Sentinela de Notificações",av:"🔔",lore:"“Issues e PRs como colunas num painel estilo TweetDeck. Nenhuma notificação escapa.”",q:"O DevHub é…",o:["Um cliente de GitHub estilo TweetDeck para web, mobile e desktop","Um navegador de internet","Um antivírus"],a:0} ]}, {realm:"🏛️ Território dos Dados Abertos — Tesouros públicos", desc:"Dados do Brasil viram espada: CNPJ, marés, diários oficiais.", phases:[  {r:"BrasilAPI/BrasilAPI",npc:"BrasilAPI, a Biblioteca Viva",av:"🇧🇷",lore:"“Vamos transformar o Brasil em uma API? CEP, CNPJ, feriados, bancos: tudo em endpoints simples.”",q:"Qual o lema/proposta da BrasilAPI?",o:["Transformar dados e serviços do Brasil em APIs públicas simples","Vender dados pessoais","Criar uma criptomoeda"],a:0},  {r:"cuducos/minha-receita",npc:"Cuducos, o Cartorário CNPJ",av:"🏢",lore:"“Consulta de CNPJ sem burocracia, direto da Receita Federal, aberta a todos.”",q:"minha-receita expõe…",o:["Dados cadastrais de CNPJ da Receita via API","Previsão do tempo","Cotações de ações"],a:0},  {r:"turicas/brasil.io",npc:"Turicas, o Datashaman",av:"🔮",lore:"“Datasets públicos, normalizados e gratuitos. Dado aberto é ferramenta de cidadania.”",q:"O backend do Brasil.IO serve para…",o:["Coletar e publicar datasets públicos brasileiros","Hospedar jogos","Comprimir vídeos"],a:0},  {r:"okfn-brasil/querido-diario",npc:"Querido Diário, o Escrute Público",av:"📰",lore:"“Diários oficiais de municípios, pesquisáveis por todos. O que é público não pode ficar enterrado.”",q:"O Querido Diário torna…",o:["Diários oficiais brasileiros acessíveis e pesquisáveis","Livros esgotados digitais","Notas de rodapé automáticas"],a:0},  {r:"bacen/pix-api",npc:"O Guardião do Pix",av:"⚡",lore:"“A especificação oficial do arranjo de pagamentos instantâneos. Dinheiro em segundos, regras em aberto.”",q:"bacen/pix-api documenta…",o:["A API do Pix do Banco Central do Brasil","Boletos antigos","Cartões de crédito"],a:0},  {r:"thiagobarbosa/quorum-api",npc:"Thiago, o Vigia da Câmara",av:"🏛️",lore:"“Gastos públicos dos vereadores de São Paulo, expostos em API. Transparência é HP da democracia.”",q:"A quorum-api fornece…",o:["Gastos públicos da Câmara Municipal de São Paulo","Vagas de emprego","Clima da cidade"],a:0},  {r:"Ddiidev/tabua_mare_api",npc:"Ddiidev, a Navegante das Marés",av:"🌊",lore:"“Tábua de marés do litoral brasileiro em JSON, escrita em V. Porto mais próximo por geolocalização.”",q:"tabua_mare_api serve para…",o:["Consultar tábua de marés do litoral brasileiro","Rastrear navios de carga","Medir poluição"],a:0} ]}, {realm:"⚙️ Cidadela do Código Vivo — Linguagens e motores", desc:"Lua, Elixir, Rust: os runtimes antigos e novos.", phases:[  {r:"lua/lua",npc:"Lua, a Ancienta de Hierópolis",av:"🌙",lore:"“Nascida no Brasil, pequena e poderosa. Scripts que movem o mundo dos games.”",q:"A linguagem Lua foi criada…",o:["Nos Estados Unidos","No Brasil (PUC-Rio)","No Japão"],a:1},  {r:"elixir-lang/elixir",npc:"Elixir, a Feiticeira da BEAM",av:"🧪",lore:"“Do zero à escala: processos leves e tolerância a falhas sobre a BEAM de Erlang.”",q:"Elixir roda sobre…",o:["A JVM","A BEAM (Erlang)","O navegador"],a:1},  {r:"raphamorim/rio",npc:"Rio, o Corredor de GPU",av:"💻",lore:"“Terminal acelerado por GPU, do desktop ao navegador. Velocidade é meu idioma.”",q:"O Rio é…",o:["Um emulador de terminal acelerado por GPU","Um editor de imagens","Um navegador web"],a:0},  {r:"nullptrlabs/pgmodeler",npc:"pgModeler, o Arquiteto de Dados",av:"📐",lore:"“Modelagem visual para PostgreSQL. Ninguém mais digita DDL no escuro.”",q:"O pgModeler é uma ferramenta de…",o:["Modelagem de dados para PostgreSQL","Edição de fotos","Compilação de C"],a:0},  {r:"htop-dev/htop",npc:"htop, o Vigia de Processos",av:"📊",lore:"“CPU, memória, processos: tudo visível no terminal. Sem monitor, sem sobrevivência.”",q:"O htop é…",o:["Um visualizador interativo de processos","Um player de música","Um banco de dados"],a:0},  {r:"hoffresearch/urna",npc:"Urna, a Guardiã Vetorial",av:"🗿",lore:"“Banco vetorial binário, portátil e privado. Seus embeddings, sem nuvem.”",q:"A Urna é…",o:["Um banco vetorial binário e portátil com foco em privacidade","Uma urna eleitoral","Um gerador de UUIDs"],a:0},  {r:"getfloresta/Floresta",npc:"Floresta, a Andaime Bitcoin",av:"🌲",lore:"“Cliente Bitcoin leve e embarcável, feito para soberania em dispositivos modestos.”",q:"Floresta é…",o:["Um cliente Bitcoin leve (neutrino) e embarcável","Uma carteira de banco tradicional","Um minerador ASIC"],a:0} ]}, {realm:"🏰 Corporação dos Produtos — Software que milhões usam", desc:"Players, chats, PaaS, ERP e portfólios.", phases:[  {r:"clappr/clappr",npc:"Clappr, o Mestre da Cena",av:"🎬",lore:"“Player extensível, plugins como poderes, HTML5-first. Cada vídeo é uma batalha vencida.”",q:"O Clappr é…",o:["Um player de mídia extensível orientado a plugins","Um editor de áudio","Um codec proprietário"],a:0},  {r:"RocketChat/Rocket.Chat",npc:"Rocket, a Comandante",av:"🚀",lore:"“Colaboração open source, agora blindada para defesa e governo. O chat da soberania digital.”",q:"O Rocket.Chat hoje se posiciona como…",o:["Plataforma open source de colaboração segura (defesa e governo)","Rede social de fotos","Jogo de naves"],a:0},  {r:"tsuru/tsuru",npc:"Tsuru, o Mecânico de Voo",av:"🕊️",lore:"“PaaS extensível em Go: seu deploy decola em containers sem drama.”",q:"O tsuru é um…",o:["PaaS open source e extensível","Sistema operacional","Antivírus"],a:0},  {r:"Purple-Stock/open-erp",npc:"Purple, a Administradora",av:"📦",lore:"“Estoque por QR Code, NF, financeiro e BI: a alternativa open source ao Bling e Tiny.”",q:"O open-erp oferece…",o:["ERP open source com estoque, notas fiscais, financeiro e BI","Apenas controle de ponto","Um jogo de gestão"],a:0},  {r:"alshedivat/al-folio",npc:"Al-Folio, o Biógrafo",av:"🎓",lore:"“Seu portfólio acadêmico, elegante e responsivo. Toda lenda precisa de crônica.”",q:"al-folio é…",o:["Um tema Jekyll para páginas acadêmicas","Uma rede acadêmica paga","Um editor de PDF"],a:0},  {r:"george-gca/multi-language-al-folio",npc:"George, o Poliglota do Portfólio",av:"🌍",lore:"“O al-folio que fala muitos idiomas. Ciência sem fronteiras merece site sem fronteiras.”",q:"Este fork do al-folio adiciona…",o:["Suporte a múltiplos idiomas","Suporte a jogos","Mineração de dados"],a:0} ]}, {realm:"🍻 Guildas & Comunidade — O grupo de raid", desc:"Vagas, desafios e eventos: ninguém upa sozinho.", phases:[  {r:"backend-br/desafios",npc:"backend-br, o Dojo do Back",av:"🥋",lore:"“Desafios práticos para o back-end. Aqui se treina até o osso.”",q:"backend-br/desafios é…",o:["Uma lista de desafios de programação back-end","Um curso pago","Uma plataforma de juízes online"],a:0},  {r:"backend-br/vagas",npc:"O Pregoeiro de Vagas Back",av:"📢",lore:"“Vagas back-end divulgadas via issues. Direto, sem princesa intermediária.”",q:"As vagas do backend-br são divulgadas…",o:["Via issues do GitHub","Por carta","Só em eventos"],a:0},  {r:"frontendbr/vagas",npc:"A Pregoeira de Vagas Front",av:"📣",lore:"“Vagas para front-enders, abertas a todos. Sua próxima guilda pode estar aqui.”",q:"frontendbr/vagas é…",o:["Espaço de divulgação de vagas front-end via issues","Um fórum fechado","Um RH terceirizado"],a:0},  {r:"react-brasil/empresas-que-usam-react-no-brasil",npc:"O Herói do React BR",av:"⚛️",lore:"“Empresas que usam React no Brasil, mapeadas. Escolha seu campo de batalha com conhecimento.”",q:"Este repositório lista…",o:["Empresas e projetos que usam React no Brasil","Empresas que usam Vue","Contratos públicos"],a:0},  {r:"agenda-tech-brasil/agenda-tech-brasil",npc:"A Herborista dos Eventos",av:"📅",lore:"“Eventos tech do Brasil inteiro, em dados abertos. Marcado no calendário, XP garantido.”",q:"A agenda-tech-brasil cataloga…",o:["Eventos de tecnologia no Brasil","Feriados nacionais","Show de rock"],a:0},  {r:"gittogethers/octogatosconf22",npc:"Os Octogatos Globais",av:"🎪",lore:"“Conferência global LatinX impulsionada pela comunidade. Palco para quem veio de longe.”",q:"A OctogatosConf é…",o:["Uma conferência global LatinX da comunidade GitHub","Um meetup fechado","Um curso online"],a:0},    {r:"heartcombo/devise",npc:"Devise, o Guardião das Portas",av:"🔐",lore:"“Nenhuma fortaleza sem portas: login, registro e recuperação, flexível e maduro para Rails.”",q:"O Devise é…",o:["Uma solução flexível de autenticação para Rails com Warden","Um framework de CSS","Um banco de dados"],a:0},
+  {r:"danielnichiata96/abnt-citation",npc:"Daniel, o Normativo ABNT",av:"📝",lore:"“Citações e referências nas NBR 10520:2023 e NBR 6023:2025, sem sofrimento acadêmico.”",q:"abnt-citation formata…",o:["Citações e referências nas normas ABNT","Trabalhos em LaTeX","Slides acadêmicos"],a:0},
+{r:"dracula/dracula-theme",npc:"Drácula, o Estilista Sombrio",av:"🧛",lore:"“Um tema, todas as plataformas. Onde há tela, há estética. Boota-se em tudo.”",q:"O tema Dracula é…",o:["Um tema escuro multiplataforma","Um antivírus","Um jogo de terror"],a:0} ]}]
+const flat = R.flatMap((r,ri)=>r.phases.map(p=>({...p,realm:ri})));
+
+/* ============ ESTADO ============ */
+let state = {hp:100,maxHp:100,xp:0,lvl:1,done:[]};
+try{const s=localStorage.getItem('codices3d');if(s){const p=JSON.parse(s);state={...state,...p};}}catch(e){}
+function save(){try{localStorage.setItem('codices3d',JSON.stringify(state));}catch(e){}}
+function xpNeed(){return 100+(state.lvl-1)*60;}
+function hud(){
+  document.getElementById('hpT').textContent=state.hp;
+  document.getElementById('hpB').style.width=Math.max(0,state.hp/state.maxHp*100)+'%';
+  document.getElementById('lvl').textContent=state.lvl;
+  document.getElementById('xp').textContent=state.xp+'/'+xpNeed();
+  document.getElementById('done').textContent=state.done.length;
+}
+function gainXP(n){state.xp+=n;while(state.xp>=xpNeed()){state.xp-=xpNeed();state.lvl++;toast('⬆️ NÍVEL '+state.lvl+'!','#ffd76a');}save();hud();}
+
+/* ============ WEBGL SIMPLES ============ */
+const canvas=document.getElementById('gl');
+const gl=canvas.getContext('webgl',{antialias:true});
+function resize(){canvas.width=innerWidth*devicePixelRatio;canvas.height=innerHeight*devicePixelRatio;gl.viewport(0,0,canvas.width,canvas.height);}
+addEventListener('resize',resize);resize();
+const VS=`attribute vec3 aP;attribute vec3 aN;uniform mat4 uMVP,uM;varying vec3 vN;varying vec3 vW;
+void main(){vec4 w=uM*vec4(aP,1.0);vW=w.xyz;vN=mat3(uM[0].xyz,uM[1].xyz,uM[2].xyz)*aN;gl_Position=uMVP*w;}`;
+const FS=`precision mediump float;varying vec3 vN;varying vec3 vW;uniform vec3 uColor,uEye;
+void main(){vec3 N=normalize(vN);vec3 L=normalize(vec3(0.4,1.0,0.3));
+float d=max(dot(N,L),0.0);vec3 V=normalize(uEye-vW);
+float rim=pow(1.0-max(dot(N,V),0.0),2.5)*0.25;
+gl_FragColor=vec4(uColor*(0.4+d*0.7)+rim*vec3(1.0,0.85,0.4),1.0);}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o;}
+const prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);gl.useProgram(prog);
+const loc={aP:gl.getAttribLocation(prog,'aP'),aN:gl.getAttribLocation(prog,'aN'),uMVP:gl.getUniformLocation(prog,'uMVP'),uM:gl.getUniformLocation(prog,'uM'),uColor:gl.getUniformLocation(prog,'uColor'),uEye:gl.getUniformLocation(prog,'uEye')};
+/* blocos 3D simples: um cubo unitário */
+const faces=[
+ [0,0,1, 1,0,0, 0,1,0],[0,0,-1, -1,0,0, 0,1,0],[1,0,0, 0,0,-1, 0,1,0],
+ [-1,0,0, 0,0,1, 0,1,0],[0,1,0, 1,0,0, 0,0,-1],[0,-1,0, 1,0,0, 0,0,1]];
+const P=[],N=[],I=[];
+for(const[n,t1,t2]of faces){const i=P.length/3;
+ for(const c of[[-1,-1],[1,-1],[1,1],[-1,1]]){
+  P.push(n[0]+t1[0]*c[0]+t2[0]*c[1],n[1]+t1[1]*c[0]+t2[1]*c[1],n[2]+t1[2]*c[0]+t2[2]*c[1]);
+  N.push(n[0],n[1],n[2]);}
+ I.push(i,i+1,i+2,i,i+2,i+3);}
+const VB=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,VB);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(P),gl.STATIC_DRAW);
+const NB=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,NB);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(N),gl.STATIC_DRAW);
+const IB=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,IB);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(I),gl.STATIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER,VB);gl.enableVertexAttribArray(loc.aP);gl.vertexAttribPointer(loc.aP,3,gl.FLOAT,false,0,0);
+gl.bindBuffer(gl.ARRAY_BUFFER,NB);gl.enableVertexAttribArray(loc.aN);gl.vertexAttribPointer(loc.aN,3,gl.FLOAT,false,0,0);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,IB);
+gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.clearColor(0.043,0.063,0.125,1);
+/* matrizes */
+function persp(f,a,n,fa){const t=1/Math.tan(f/2);return[t/a,0,0,0, 0,t,0,0, 0,0,(fa+n)/(n-fa),-1, 0,0,2*fa*n/(n-fa),0];}
+function look(e,c,u){const z=norm(sub(e,c)),x=norm(cross(u,z)),y=cross(z,x);
+return[x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot(x,e),-dot(y,e),-dot(z,e),1];}
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const l=Math.hypot(...a)||1;return[a[0]/l,a[1]/l,a[2]/l];};
+function mul(A,B){const o=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=A[k*4+r]*B[c*4+k];o[c*4+r]=s;}return o;}
+const tr=(x,y,z)=>[1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1];
+const sc=(x,y,z)=>[x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1];
+function draw(m,color){gl.uniformMatrix4fv(loc.uM,false,new Float32Array(m));gl.uniform3fv(loc.uColor,color);gl.drawElements(gl.TRIANGLES,I.length,gl.UNSIGNED_SHORT,0);}
+
+/* ============ LABIRINTO ALEATÓRIO SIMPLES ============ */
+const MS=13,CELL=2.4,WH=2.2,RAD=0.35;
+let grid=[];
+function genMaze(){
+  grid=Array.from({length:MS},()=>Array(MS).fill(1));
+  const stack=[[0,0]];grid[0][0]=0;
+  while(stack.length){
+    const[cx,cy]=stack[stack.length-1];
+    const dirs=[[0,-2],[0,2],[-2,0],[2,0]].sort(()=>Math.random()-0.5);
+    let ok=false;
+    for(const[dx,dy]of dirs){const nx=cx+dx,ny=cy+dy;
+      if(nx>=0&&ny>=0&&nx<MS&&ny<MS&&grid[ny][nx]===1){grid[ny][nx]=0;grid[cy+dy/2][cx+dx/2]=0;stack.push([nx,ny]);ok=true;break;}}
+    if(!ok)stack.pop();
+  }
+}
+const g2w=(gx,gz)=>[gx*CELL-MS*CELL/2+CELL/2,0,gz*CELL-MS*CELL/2+CELL/2];
+function blocked(x,z){ /* colisão com paredes (blocos 3D) */
+  for(const o of[-RAD,RAD]) if(isWall(x+o,z)||isWall(x,z+o)) return true;
+  return false;
+}
+function isWall(x,z){const gx=Math.floor((x+MS*CELL/2)/CELL),gz=Math.floor((z+MS*CELL/2)/CELL);
+  if(gx<0||gz<0||gx>=MS||gz>=MS)return true;return grid[gz][gx]===1;}
+
+/* ============ HERÓI E OBJETOS SIMPLES ============ */
+const player={x:0,z:0,ang:0};
+let objs=[];
+function spawn(){
+  const w=g2w(0,0);player.x=w[0];player.z=w[2];player.ang=0;
+  objs=[];
+  const spots=[];
+  for(let gz=0;gz<MS;gz++)for(let gx=0;gx<MS;gx++)if(grid[gz][gx]===0&&gx+gz>5)spots.push([gx,gz]);
+  spots.sort(()=>Math.random()-0.5);
+  for(let i=0;i<41;i++){const s=spots[i%spots.length],w=g2w(s[0],s[1]);
+    objs.push({x:w[0],z:w[2],idx:i,dead:false,dir:Math.random()*Math.PI*2,t:0});}
+}
+function step(){ /* movimento livre do herói com colisão simples */
+  let dx=0,dz=0;
+  if(keys['w']||keys['arrowup'])dz-=1;if(keys['s']||keys['arrowdown'])dz+=1;
+  if(keys['a']||keys['arrowleft'])dx-=1;if(keys['d']||keys['arrowright'])dx+=1;
+  if(dx||dz){const l=Math.hypot(dx,dz),s=2.4*tick.dt;
+    const nx=player.x+dx/l*s,nz=player.z+dz/l*s;
+    if(!blocked(nx,player.z))player.x=nx;
+    if(!blocked(player.x,nz))player.z=nz;
+    player.ang=Math.atan2(dx,dz);
+  }
+}
+function wander(o,dt){ /* objetos se movem ao acaso, sem nada programado além do rumo */
+  o.t-=dt;
+  if(o.t<=0){o.dir+=(Math.random()-0.5)*1.6;o.t=0.5+Math.random();}
+  const nx=o.x+Math.sin(o.dir)*0.8*dt,nz=o.z+Math.cos(o.dir)*0.8*dt;
+  if(!blocked(nx,o.z))o.x=nx;else o.dir+=Math.PI/2;
+  if(!blocked(o.x,nz))o.z=nz;else o.dir+=Math.PI/2;
+}
+
+/* ============ QUIZ (balão 3D + clique + chat) ============ */
+let quiz=null;
+function worldToScreen(x,y,z,view,proj){
+  const v=mul(view,[x,y,z,1]),c=mul(proj,v);
+  if(c[3]<=0)return null;
+  return[(c[0]/c[3]*0.5+0.5)*innerWidth,(-c[1]/c[3]*0.5+0.5)*innerHeight];
+}
+function startQuiz(o){
+  if(quiz)return;
+  const p=flat[o.idx];
+  quiz={o,p,answered:false,map:{}};
+  const b=document.getElementById('balloon');
+  b.style.display='block';
+  b.innerHTML='<div class="who">🔴 Objeto de '+p.r.split('/')[0]+'</div><div>'+p.q+'</div><div class="opts" id="opts"></div>';
+  const opts=document.getElementById('opts');
+  const order=[0,1,2].sort(()=>Math.random()-0.5);
+  order.forEach((oi,k)=>{
+    quiz.map[String(k+1)]=oi;
+    const el=document.createElement('button');el.className='opt';el.textContent=(k+1)+') '+p.o[oi];
+    el.onclick=()=>answer(oi,el);opts.appendChild(el);
+  });
+  log('Batalha: '+p.r+' — responda clicando ou pelo chat (1/2/3).');
+}
+function placeBalloon(){
+  if(!quiz)return;const b=document.getElementById('balloon');
+  const w=worldToScreen(quiz.o.x,2.1,quiz.o.z,curView,curProj);
+  if(w){b.style.left=w[0]+'px';b.style.top=w[1]+'px';}
+}
+function answer(oi,el){
+  if(!quiz||quiz.answered)return;quiz.answered=true;
+  const p=quiz.p,ok=oi===p.a;
+  if(el)el.classList.add(ok?'correct':'wrong');
+  if(ok){gainXP(40);state.hp=Math.min(state.maxHp,state.hp+10);
+    if(!state.done.includes(quiz.o.idx))state.done.push(quiz.o.idx);
+    toast('⚔️ +40 XP','#39d353');save();hud();
+  }else{const d=10+Math.floor(Math.random()*11);state.hp-=d;toast('−'+d+' HP','#ff6b6b');
+    if(state.hp<=0){state.hp=Math.round(state.maxHp/2);log('Você desmaiou e acordou com metade do HP.');}
+    save();hud();}
+  setTimeout(()=>{document.getElementById('balloon').style.display='none';
+    if(ok)quiz.o.dead=true;quiz=null;checkVictory();},ok?800:1400);
+}
+function chatSubmit(){
+  const inp=document.getElementById('chatIn'),t=inp.value.trim();
+  if(!t)return;inp.value='';
+  if(quiz&&!quiz.answered){
+    let oi=null;
+    if(/^\d$/.test(t)&&quiz.map[t]!==undefined)oi=quiz.map[t];
+    else{const lw=t.toLowerCase();
+      for(let k=1;k<=3;k++){const opt=quiz.p.o[quiz.map[String(k)]].toLowerCase();
+        if(opt.includes(lw)||lw.includes(opt.split('…')[0].slice(0,16))){oi=quiz.map[String(k)];break;}}}
+    if(oi!==null)answer(oi,null);
+  } else log('Sem batalha ativa agora.');
+}
+document.getElementById('chatBtn').onclick=chatSubmit;
+document.getElementById('chatIn').addEventListener('keydown',e=>{if(e.key==='Enter')chatSubmit();});
+function toast(t,c){const f=document.createElement('div');f.className='float';f.textContent=t;f.style.color=c;f.style.left='46%';f.style.top='40%';document.body.appendChild(f);setTimeout(()=>f.remove(),1000);}
+function log(t){document.getElementById('log').textContent=t;}
+function checkVictory(){
+  if(state.done.length>=41){
+    document.getElementById('credits').innerHTML=flat.map((p,i)=>(i+1)+'. <a href="https://github.com/'+p.r+'" target="_blank" rel="noopener">'+p.r+'</a>').join('<br>');
+    document.getElementById('victory').style.display='flex';
+  }
+}
+
+/* ============ INPUT E LOOP ============ */
+const keys={};
+addEventListener('keydown',e=>{
+  if(document.activeElement===document.getElementById('chatIn'))return;
+  keys[e.key.toLowerCase()]=true;});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+let curView=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],curProj=curView;
+const tick={dt:0};
+function loop(now){
+  tick.dt=Math.min(0.05,(now-(loop.last||now))/1000);loop.last=now;
+  if(!quiz)step();
+  for(const o of objs)if(!o.dead&&!quiz)wander(o,tick.dt);
+  if(!quiz)for(const o of objs){
+    if(!o.dead&&Math.hypot(o.x-player.x,o.z-player.z)<0.75){startQuiz(o);break;}}
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  const eyeH=10.5,dist=13.5;
+  const eye=[player.x-Math.sin(player.ang)*dist,eyeH,player.z-Math.cos(player.ang)*dist];
+  curProj=persp(0.9,canvas.width/canvas.height,0.1,200);
+  curView=look(eye,[player.x,0,player.z],[0,1,0]);
+  gl.uniformMatrix4fv(loc.uMVP,false,new Float32Array(mul(curProj,curView)));
+  gl.uniform3fv(loc.uEye,new Float32Array(eye));
+  draw(mul(tr(0,-0.05,0),sc(MS*CELL,0.1,MS*CELL)),[0.10,0.14,0.25]);
+  for(let gz=0;gz<MS;gz++)for(let gx=0;gx<MS;gx++)if(grid[gz][gx]===1){
+    const w=g2w(gx,gz);
+    draw(mul(mul(tr(w[0],WH/2,w[2]),sc(CELL,WH,CELL)),I4_()),[0.17,0.23,0.4]);}
+  draw(mul(mul(tr(player.x,0.45,player.z),sc(0.55,0.9,0.55)),IDN),[0.85,0.68,0.2]);
+  draw(mul(mul(tr(player.x,1.15,player.z),sc(0.4,0.4,0.4)),IDN),[1,0.85,0.45]);
+  for(const o of objs){if(o.dead)continue;
+    draw(mul(mul(tr(o.x,0.4,o.z),sc(0.6,0.6,0.6)),IDN),[0.75,0.18,0.18]);
+    draw(mul(mul(tr(o.x,0.95,o.z),sc(0.25,0.25,0.25)),IDN),[0.9,0.3,0.3]);}
+  placeBalloon();
+  requestAnimationFrame(loop);
+}
+const IDN=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+function I4_(){return IDN;}
+/* ============ BOOT ============ */
+document.getElementById('resetBtn').onclick=()=>{genMaze();spawn();};
+genMaze();spawn();hud();requestAnimationFrame(loop);
+</script>
+</body>
+</html>

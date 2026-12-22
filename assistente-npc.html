@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Relatório do Frame 1 — Log do Jogo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: 'Trebuchet MS', Verdana, sans-serif;
+      background: #0b1020;
+      color: #e8ecf5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background: radial-gradient(circle at top, #17223f, #0b1020 65%);
+    }
+
+    main {
+      width: min(860px, 100%);
+      margin: 0 auto;
+      padding: 18px;
+    }
+
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow {
+      color: #67e8f9;
+      font-size: .7rem;
+      font-weight: bold;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 6px 0;
+      color: #ffd76a;
+      font-size: 1.35rem;
+    }
+
+    p {
+      margin: 6px 0;
+      color: #b7c3dc;
+      font-size: .82rem;
+      line-height: 1.45;
+    }
+
+    .badge {
+      flex: 0 0 auto;
+      padding: 6px 9px;
+      border: 1px solid #2c3a63;
+      border-radius: 999px;
+      color: #8fa0c5;
+      font-size: .68rem;
+      white-space: nowrap;
+    }
+
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+
+    .card {
+      padding: 13px;
+      border: 1px solid #2c3a63;
+      border-radius: 12px;
+      background: rgba(20, 27, 51, .94);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
+    }
+
+    .card span {
+      display: block;
+      color: #8fa0c5;
+      font-size: .68rem;
+      text-transform: uppercase;
+    }
+
+    .card strong {
+      display: block;
+      margin-top: 5px;
+      color: #ffd76a;
+      font-size: 1rem;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    input {
+      flex: 1 1 220px;
+      min-width: 0;
+      padding: 8px 10px;
+      border: 1px solid #2c3a63;
+      border-radius: 8px;
+      background: #0b1020;
+      color: #e8ecf5;
+      font: inherit;
+      font-size: .78rem;
+    }
+
+    input:focus {
+      border-color: #ffd76a;
+      outline: none;
+    }
+
+    button {
+      padding: 8px 11px;
+      border: 1px solid #ffd76a;
+      border-radius: 8px;
+      background: #ffd76a;
+      color: #3a2a00;
+      font: inherit;
+      font-size: .76rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      border-color: #2c3a63;
+      background: #141b33;
+      color: #e8ecf5;
+    }
+
+    button:hover,
+    button:focus-visible {
+      outline: 2px solid #7aa2ff;
+      outline-offset: 2px;
+    }
+
+    .log-list {
+      display: grid;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .log-entry {
+      padding: 10px;
+      border: 1px solid #2c3a63;
+      border-radius: 9px;
+      background: #0b1020;
+    }
+
+    .log-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .log-meta strong {
+      color: #67e8f9;
+      font-size: .78rem;
+    }
+
+    .log-meta time {
+      color: #8fa0c5;
+      font-size: .66rem;
+    }
+
+    pre {
+      margin: 0;
+      color: #b7c3dc;
+      font-family: 'Courier New', monospace;
+      font-size: .68rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    footer {
+      margin-top: 12px;
+      color: #8fa0c5;
+      font-size: .7rem;
+      text-align: center;
+    }
+
+    @media (max-width: 520px) {
+      header {
+        flex-direction: column;
+      }
+
+      .summary {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <div class="eyebrow">FONTE: FRAME 1</div>
+        <h1>Relatório de eventos do jogo</h1>
+        <p>Eventos reais do labirinto idle e decisão fictícia limitada ao NPC. O avatar do player nunca é controlado.</p>
+      </div>
+      <span class="badge" id="connectionStatus">Aguardando frame 1</span>
+    </header>
+
+    <section class="summary" aria-label="Resumo do relatório">
+      <div class="card"><span>Eventos</span><strong id="totalEvents">0</strong></div>
+      <div class="card"><span>Último evento</span><strong id="lastEvent">—</strong></div>
+      <div class="card"><span>Tipos diferentes</span><strong id="typeCount">0</strong></div>
+    </section>
+
+    <section class="card" aria-label="Filtros e atualização">
+      <div class="controls">
+        <input id="filterInput" type="search" placeholder="Filtrar log (grep)" aria-label="Filtrar eventos do log">
+        <button class="secondary" id="requestBtn" type="button">Atualizar do frame 1</button>
+        <button class="secondary" id="clearBtn" type="button">Limpar tela</button>
+      </div>
+      <p id="reportHint">Os eventos aparecem aqui como JSON legível. São mostradas as últimas 100 linhas.</p>
+    </section>
+
+    <section class="card" aria-label="Exportação do relatório">
+      <div class="controls">
+        <button id="downloadJsonBtn" type="button">Baixar JSON</button>
+        <button class="secondary" id="downloadLogBtn" type="button">Baixar .log (JSONL)</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="community-title">
+      <h2 id="community-title">Comentários fictícios e decisão simulada</h2>
+      <p id="decisionStatus">Aguardando comentários do frame 3.</p>
+      <div class="log-list" id="commentList" aria-label="Comentários fictícios recebidos"></div>
+    </section>
+
+    <section class="log-list" id="logList" aria-label="Eventos recebidos"></section>
+
+    <footer>Logs reais + decisão fictícia limitada ao NPC · nenhum controle do avatar do player</footer>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const elements = {
+        connectionStatus: document.getElementById('connectionStatus'),
+        totalEvents: document.getElementById('totalEvents'),
+        lastEvent: document.getElementById('lastEvent'),
+        typeCount: document.getElementById('typeCount'),
+        filterInput: document.getElementById('filterInput'),
+        requestBtn: document.getElementById('requestBtn'),
+        clearBtn: document.getElementById('clearBtn'),
+        downloadJsonBtn: document.getElementById('downloadJsonBtn'),
+        downloadLogBtn: document.getElementById('downloadLogBtn'),
+        logList: document.getElementById('logList'),
+        commentList: document.getElementById('commentList'),
+        decisionStatus: document.getElementById('decisionStatus'),
+        reportHint: document.getElementById('reportHint')
+      };
+
+      const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
+      let entries = [];
+      let comments = [];
+      let lastDecisionAt = 0;
+      const allowedActions = ['esperar', 'seguir', 'coletar', 'recuar'];
+
+      function requestLog() {
+        if (window.parent !== window) {
+          window.parent.postMessage({ source: 'assistente', type: 'request-log' }, targetOrigin);
+        }
+      }
+
+      function mergeEntries(incoming) {
+        const byId = new Map(entries.map(entry => [entry.id, entry]));
+        incoming.forEach(entry => byId.set(entry.id, entry));
+        entries = Array.from(byId.values()).sort((a, b) => a.id - b.id);
+        if (entries.length > 500) entries = entries.slice(-500);
+      }
+
+      function render() {
+        const filter = elements.filterInput.value.trim().toLowerCase();
+        const filtered = entries.filter(entry => JSON.stringify(entry).toLowerCase().includes(filter));
+        elements.totalEvents.textContent = String(entries.length);
+        elements.lastEvent.textContent = entries.length ? entries[entries.length - 1].type : '—';
+        elements.typeCount.textContent = String(new Set(entries.map(entry => entry.type)).size);
+        elements.connectionStatus.textContent = entries.length ? 'Eventos recebidos' : 'Aguardando frame 1';
+        elements.logList.replaceChildren();
+
+        filtered.slice(-100).reverse().forEach(entry => {
+          const article = document.createElement('article');
+          article.className = 'log-entry';
+          const meta = document.createElement('div');
+          meta.className = 'log-meta';
+          const type = document.createElement('strong');
+          type.textContent = entry.type;
+          const time = document.createElement('time');
+          time.textContent = entry.at;
+          meta.append(type, time);
+          const pre = document.createElement('pre');
+          pre.textContent = JSON.stringify(entry);
+          article.append(meta, pre);
+          elements.logList.append(article);
+        });
+
+        if (!filtered.length) {
+          const empty = document.createElement('p');
+          empty.textContent = entries.length ? 'Nenhum evento corresponde ao filtro.' : 'Nenhum evento recebido ainda. Aguarde o frame 1.';
+          elements.logList.append(empty);
+        }
+      }
+
+      function renderComments() {
+        elements.commentList.replaceChildren();
+        if (!comments.length) {
+          const empty = document.createElement('p');
+          empty.textContent = 'Aguardando comentários fictícios do frame 3.';
+          elements.commentList.append(empty);
+          return;
+        }
+
+        comments.slice(-5).reverse().forEach(comment => {
+          const article = document.createElement('article');
+          article.className = 'log-entry';
+          const meta = document.createElement('div');
+          meta.className = 'log-meta';
+          const author = document.createElement('strong');
+          author.textContent = `${comment.author} · NPC virtual`;
+          const label = document.createElement('span');
+          label.textContent = 'fictício';
+          meta.append(author, label);
+          const text = document.createElement('pre');
+          text.textContent = comment.text;
+          article.append(meta, text);
+          elements.commentList.append(article);
+        });
+      }
+
+      function chooseAction() {
+        const choices = allowedActions.map((action, index) => ({
+          action,
+          index,
+          count: comments.filter(comment => comment.action === action).length
+        })).sort((a, b) => b.count - a.count || a.index - b.index);
+        const chosen = choices[0];
+        if (!chosen.count) return null;
+        return {
+          action: chosen.action,
+          count: chosen.count,
+          commentIds: comments.filter(comment => comment.action === chosen.action).map(comment => comment.id)
+        };
+      }
+
+      function maybeDecide() {
+        const now = Date.now();
+        if (comments.length < 3 || now - lastDecisionAt < 10000) return;
+        const decision = chooseAction();
+        if (!decision) return;
+        lastDecisionAt = now;
+        const command = {
+          action: decision.action,
+          npc: 'AZUL',
+          reason: `Decisão fictícia com ${decision.count} comentários`,
+          commentIds: decision.commentIds
+        };
+        elements.decisionStatus.textContent = `Decisão fictícia enviada ao frame 1: ${decision.action}`;
+        if (window.parent !== window) {
+          window.parent.postMessage({ source: 'assistente', type: 'npc-command', command }, targetOrigin);
+        }
+        comments = [];
+        renderComments();
+      }
+
+      function addComment(comment) {
+        if (!comment || comment.fictional !== true || !allowedActions.includes(comment.action) || typeof comment.text !== 'string') return;
+        comments.push(comment);
+        if (comments.length > 30) comments = comments.slice(-30);
+        renderComments();
+        maybeDecide();
+      }
+
+      function download(content, name, type) {
+        const blob = new Blob([content], { type });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      elements.requestBtn.addEventListener('click', requestLog);
+      elements.clearBtn.addEventListener('click', () => {
+        entries = [];
+        elements.reportHint.textContent = 'Visualização limpa. Solicite um novo snapshot do frame 1.';
+        render();
+      });
+      elements.filterInput.addEventListener('input', render);
+      elements.downloadJsonBtn.addEventListener('click', () => {
+        const report = { source: 'labirinto-idle', generatedAt: new Date().toISOString(), entries };
+        download(JSON.stringify(report, null, 2), 'labirinto-relatorio.json', 'application/json');
+      });
+      elements.downloadLogBtn.addEventListener('click', () => {
+        download(entries.map(entry => JSON.stringify(entry)).join('\n'), 'labirinto-log.jsonl', 'application/x-ndjson');
+      });
+
+      window.addEventListener('message', event => {
+        if (event.source !== window.parent) return;
+        if (event.data?.source === 'visitantes' && event.data.type === 'comment') {
+          addComment(event.data.comment);
+          return;
+        }
+        if (event.data?.source === 'visitantes' && event.data.type === 'snapshot' && Array.isArray(event.data.comments)) {
+          comments = event.data.comments;
+          renderComments();
+          return;
+        }
+        if (event.data?.source !== 'labirinto-idle') return;
+        if (event.data.type === 'entry' && event.data.entry) mergeEntries([event.data.entry]);
+        if (event.data.type === 'snapshot' && Array.isArray(event.data.entries)) mergeEntries(event.data.entries);
+        render();
+      });
+
+      requestLog();
+      render();
+      renderComments();
+    })();
+  </script>
+</body>
+</html>
