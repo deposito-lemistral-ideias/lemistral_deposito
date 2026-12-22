@@ -180,8 +180,8 @@
     <div class="header-content">
       <div class="header-copy">
         <div class="eyebrow">PROTÓTIPO AGREGADOR</div>
-        <h1>Labirinto Freeware + Assistente de NPCs</h1>
-        <p>O jogo idle e a leitura de contexto para NPCs funcionando lado a lado.</p>
+        <h1>Labirinto Freeware + Relatório do Frame 1</h1>
+        <p>O jogo idle e o relatório real de eventos funcionando lado a lado.</p>
       </div>
       <nav class="legacy-links" aria-label="Outros protótipos">
         <a href="jogos/labirinto-sistemico.html" target="_blank" rel="noopener noreferrer">Original</a>
@@ -210,15 +210,50 @@
 
     <section class="frame-panel" aria-labelledby="assistant-frame-title">
       <div class="frame-header">
-        <h2 id="assistant-frame-title">Frame 2 · Assistente de NPC</h2>
-        <span>simulação local · sugestões e limites</span>
+        <h2 id="assistant-frame-title">Frame 2 · Relatório do Frame 1</h2>
+        <span>eventos reais · JSON e JSONL</span>
       </div>
       <iframe
         id="frame-assistente"
         src="jogos/assistente-npc.html"
-        title="Assistente simples de contexto e orientação para NPC"
+        title="Relatório de eventos do jogo no frame 1"
       ></iframe>
     </section>
   </main>
+  <script>
+    (() => {
+      const gameFrame = document.getElementById('frame-jogo');
+      const reportFrame = document.getElementById('frame-assistente');
+      const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
+      let gameEntries = [];
+
+      function mergeEntries(incoming) {
+        const byId = new Map(gameEntries.map(entry => [entry.id, entry]));
+        incoming.forEach(entry => byId.set(entry.id, entry));
+        gameEntries = Array.from(byId.values()).sort((a, b) => a.id - b.id);
+        if (gameEntries.length > 500) gameEntries = gameEntries.slice(-500);
+      }
+
+      function forwardToReport(message) {
+        if (reportFrame.contentWindow) reportFrame.contentWindow.postMessage(message, targetOrigin);
+      }
+
+      window.addEventListener('message', event => {
+        if (event.source === gameFrame.contentWindow && event.data?.source === 'labirinto-idle') {
+          if (event.data.type === 'entry' && event.data.entry) mergeEntries([event.data.entry]);
+          if (event.data.type === 'snapshot' && Array.isArray(event.data.entries)) mergeEntries(event.data.entries);
+          forwardToReport(event.data);
+          return;
+        }
+
+        if (event.source === reportFrame.contentWindow && event.data?.source === 'assistente' && event.data.type === 'request-log') {
+          forwardToReport({ source: 'labirinto-idle', type: 'snapshot', entries: gameEntries });
+          if (gameFrame.contentWindow) {
+            gameFrame.contentWindow.postMessage({ source: 'index', type: 'request-log' }, targetOrigin);
+          }
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
