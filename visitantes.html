@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Visitantes fictícios — Simulação de NPCs</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: 'Trebuchet MS', Verdana, sans-serif;
+      background: #0b1020;
+      color: #e8ecf5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background: radial-gradient(circle at top, #17223f, #0b1020 65%);
+    }
+
+    main {
+      width: min(720px, 100%);
+      margin: 0 auto;
+      padding: 18px;
+    }
+
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow {
+      color: #67e8f9;
+      font-size: .7rem;
+      font-weight: bold;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 6px 0;
+      color: #ffd76a;
+      font-size: 1.35rem;
+    }
+
+    p {
+      margin: 6px 0;
+      color: #b7c3dc;
+      font-size: .82rem;
+      line-height: 1.45;
+    }
+
+    .badge {
+      flex: 0 0 auto;
+      padding: 6px 9px;
+      border: 1px solid #c084fc;
+      border-radius: 999px;
+      color: #c084fc;
+      font-size: .68rem;
+      white-space: nowrap;
+    }
+
+    .card {
+      margin-bottom: 12px;
+      padding: 13px;
+      border: 1px solid #2c3a63;
+      border-radius: 12px;
+      background: rgba(20, 27, 51, .94);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
+    }
+
+    .viewers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 10px;
+    }
+
+    .viewer {
+      padding: 5px 8px;
+      border: 1px solid #2c3a63;
+      border-radius: 999px;
+      color: #b7c3dc;
+      font-size: .72rem;
+    }
+
+    button {
+      padding: 8px 11px;
+      border: 1px solid #ffd76a;
+      border-radius: 8px;
+      background: #ffd76a;
+      color: #3a2a00;
+      font: inherit;
+      font-size: .76rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      border-color: #2c3a63;
+      background: #141b33;
+      color: #e8ecf5;
+    }
+
+    button:hover,
+    button:focus-visible {
+      outline: 2px solid #7aa2ff;
+      outline-offset: 2px;
+    }
+
+    .comments {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .comment {
+      padding: 10px;
+      border: 1px solid #2c3a63;
+      border-radius: 9px;
+      background: #0b1020;
+    }
+
+    .comment-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    .comment-header strong {
+      color: #67e8f9;
+      font-size: .78rem;
+    }
+
+    .comment-header span,
+    .comment time {
+      color: #8fa0c5;
+      font-size: .66rem;
+    }
+
+    .comment p {
+      margin: 0;
+      color: #e8ecf5;
+      font-size: .78rem;
+    }
+
+    footer {
+      margin-top: 12px;
+      color: #8fa0c5;
+      font-size: .7rem;
+      text-align: center;
+    }
+
+    @media (max-width: 520px) {
+      header {
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <div class="eyebrow">SIMULAÇÃO FICÇÃO</div>
+        <h1>Visitantes e NPCs virtuais</h1>
+        <p>Pessoas fictícias assistem ao frame 1 de longe e enviam comentários para o frame 2.</p>
+      </div>
+      <span class="badge">Somente simulação</span>
+    </header>
+
+    <section class="card" aria-label="Visitantes virtuais">
+      <h2>Quem está assistindo</h2>
+      <p>Nenhuma pessoa real está conectada. Os personagens abaixo são NPCs fictícios.</p>
+      <div class="viewers">
+        <span class="viewer">LUMI · espectadora virtual</span>
+        <span class="viewer">AZUL · NPC virtual</span>
+        <span class="viewer">ESMERALDA · NPC virtual</span>
+        <span class="viewer">VIOLETA · comentadora virtual</span>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Controles da simulação">
+      <button id="nextCommentBtn" type="button">Gerar comentário fictício</button>
+    </section>
+
+    <section class="card" aria-labelledby="comments-title">
+      <h2 id="comments-title">Comentários enviados ao frame 2</h2>
+      <div class="comments" id="commentList"></div>
+    </section>
+
+    <footer>Frases fictícias inspiradas no anexo frasesparadialogosdeNPCs.docx · nenhum dado real é coletado</footer>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const commentPool = [
+        { author: 'LUMI', text: 'Por que não fazem uma votação de popularidade de personagens?', action: 'esperar' },
+        { author: 'AZUL', text: 'A arte desta série me inspirou a desenhar.', action: 'seguir' },
+        { author: 'ESMERALDA', text: 'Sugiro que o próximo arco dê mais espaço para o NPC AZUL.', action: 'coletar' },
+        { author: 'VIOLETA', text: 'O NPC deveria esperar na porta antes de coletar o item.', action: 'esperar' },
+        { author: 'LUMI', text: 'Que tal um sistema de pontos para quem comenta?', action: 'seguir' }
+      ];
+
+      const elements = {
+        list: document.getElementById('commentList'),
+        next: document.getElementById('nextCommentBtn')
+      };
+      const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
+      let poolIndex = 0;
+      let commentSequence = 0;
+
+      function sendComment() {
+        const template = commentPool[poolIndex % commentPool.length];
+        poolIndex += 1;
+        commentSequence += 1;
+        const comment = {
+          id: commentSequence,
+          author: template.author,
+          text: template.text,
+          action: template.action,
+          at: new Date().toISOString(),
+          fictional: true
+        };
+
+        const article = document.createElement('article');
+        article.className = 'comment';
+        const header = document.createElement('div');
+        header.className = 'comment-header';
+        const author = document.createElement('strong');
+        author.textContent = `${comment.author} · NPC virtual`;
+        const label = document.createElement('span');
+        label.textContent = 'fictício';
+        header.append(author, label);
+        const text = document.createElement('p');
+        text.textContent = comment.text;
+        const time = document.createElement('time');
+        time.textContent = comment.at;
+        article.append(header, text, time);
+        elements.list.prepend(article);
+
+        if (window.parent !== window) {
+          window.parent.postMessage({ source: 'visitantes', type: 'comment', comment }, targetOrigin);
+        }
+      }
+
+      elements.next.addEventListener('click', sendComment);
+      sendComment();
+      setInterval(sendComment, 4000);
+    })();
+  </script>
+</body>
+</html>

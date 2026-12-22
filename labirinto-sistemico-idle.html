@@ -740,7 +740,9 @@
           speed: 0.012 + index * 0.001,
           collected: 0,
           target: null,
-          idle: false
+          idle: false,
+          waitUntil: 0,
+          speedBoostUntil: 0
         };
       }
 
@@ -892,10 +894,39 @@
         postToParent({ source: 'labirinto-idle', type: 'snapshot', entries: gameLog });
       }
 
-      window.addEventListener('message', event => {
-        if (event.data?.source === 'index' && event.data.type === 'request-log') {
-          sendGameSnapshot();
+      function applyNpcCommand(command) {
+        if (!command || !['seguir', 'esperar', 'coletar', 'recuar'].includes(command.action)) return;
+        const npc = npcs.find(item => item.name === command.npc);
+        if (!npc) return;
+        const now = performance.now();
+
+        if (command.action === 'esperar') npc.waitUntil = now + 2500;
+        if (command.action === 'seguir') npc.speedBoostUntil = now + 2500;
+        if (command.action === 'recuar') {
+          npc.progress = mod(npc.progress - 0.02, 1);
+          npc.waitUntil = now + 1000;
         }
+        if (command.action === 'coletar') {
+          const target = npc.target && !npc.target.collected
+            ? npc.target
+            : items.find(item => item.owner === npc.index && !item.collected);
+          if (target) {
+            npc.progress = target.progress;
+            collectItem(npc, target);
+          }
+        }
+
+        writeGameLog('npc-command', { npc: npc.name, action: command.action, origin: 'visitantes-ficticios' });
+        showToast(`Comando fictício no NPC ${npc.name}: ${command.action}`);
+      }
+
+      window.addEventListener('message', event => {
+        if (event.source !== window.parent || event.data?.source !== 'index') return;
+        if (event.data.type === 'request-log') {
+          sendGameSnapshot();
+          return;
+        }
+        if (event.data.type === 'npc-command') applyNpcCommand(event.data.command);
       });
 
       function updateHUD() {
@@ -1162,14 +1193,17 @@
 
         npcs.forEach(npc => {
           const candidates = items.filter(item => item.owner === npc.index && !item.collected);
-          const step = npc.speed * dt;
+          const now = performance.now();
+          const waiting = npc.waitUntil && now < npc.waitUntil;
+          const boosted = npc.speedBoostUntil && now < npc.speedBoostUntil;
+          const step = waiting ? 0 : npc.speed * dt * (boosted ? 1.8 : 1);
 
           if (candidates.length) {
             candidates.sort((a, b) => forwardDistance(npc.progress, a.progress) - forwardDistance(npc.progress, b.progress));
             npc.target = candidates[0];
             npc.idle = false;
             const distance = forwardDistance(npc.progress, npc.target.progress);
-            if (distance <= step + 0.003) {
+            if (distance <= step + 0.003 && !waiting) {
               npc.progress = npc.target.progress;
               collectItem(npc, npc.target);
             } else {

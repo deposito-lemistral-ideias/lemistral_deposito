@@ -209,7 +209,7 @@
       <div>
         <div class="eyebrow">FONTE: FRAME 1</div>
         <h1>Relatório de eventos do jogo</h1>
-        <p>Eventos reais recebidos do labirinto idle. Nenhuma decisão é tomada neste frame.</p>
+        <p>Eventos reais do labirinto idle e decisão fictícia limitada ao NPC. O avatar do player nunca é controlado.</p>
       </div>
       <span class="badge" id="connectionStatus">Aguardando frame 1</span>
     </header>
@@ -236,9 +236,15 @@
       </div>
     </section>
 
+    <section class="card" aria-labelledby="community-title">
+      <h2 id="community-title">Comentários fictícios e decisão simulada</h2>
+      <p id="decisionStatus">Aguardando comentários do frame 3.</p>
+      <div class="log-list" id="commentList" aria-label="Comentários fictícios recebidos"></div>
+    </section>
+
     <section class="log-list" id="logList" aria-label="Eventos recebidos"></section>
 
-    <footer>Relatório somente de leitura · JSONL pode ser analisado com grep e tail</footer>
+    <footer>Logs reais + decisão fictícia limitada ao NPC · nenhum controle do avatar do player</footer>
   </main>
 
   <script>
@@ -256,11 +262,16 @@
         downloadJsonBtn: document.getElementById('downloadJsonBtn'),
         downloadLogBtn: document.getElementById('downloadLogBtn'),
         logList: document.getElementById('logList'),
+        commentList: document.getElementById('commentList'),
+        decisionStatus: document.getElementById('decisionStatus'),
         reportHint: document.getElementById('reportHint')
       };
 
       const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
       let entries = [];
+      let comments = [];
+      let lastDecisionAt = 0;
+      const allowedActions = ['esperar', 'seguir', 'coletar', 'recuar'];
 
       function requestLog() {
         if (window.parent !== window) {
@@ -307,6 +318,75 @@
         }
       }
 
+      function renderComments() {
+        elements.commentList.replaceChildren();
+        if (!comments.length) {
+          const empty = document.createElement('p');
+          empty.textContent = 'Aguardando comentários fictícios do frame 3.';
+          elements.commentList.append(empty);
+          return;
+        }
+
+        comments.slice(-5).reverse().forEach(comment => {
+          const article = document.createElement('article');
+          article.className = 'log-entry';
+          const meta = document.createElement('div');
+          meta.className = 'log-meta';
+          const author = document.createElement('strong');
+          author.textContent = `${comment.author} · NPC virtual`;
+          const label = document.createElement('span');
+          label.textContent = 'fictício';
+          meta.append(author, label);
+          const text = document.createElement('pre');
+          text.textContent = comment.text;
+          article.append(meta, text);
+          elements.commentList.append(article);
+        });
+      }
+
+      function chooseAction() {
+        const choices = allowedActions.map((action, index) => ({
+          action,
+          index,
+          count: comments.filter(comment => comment.action === action).length
+        })).sort((a, b) => b.count - a.count || a.index - b.index);
+        const chosen = choices[0];
+        if (!chosen.count) return null;
+        return {
+          action: chosen.action,
+          count: chosen.count,
+          commentIds: comments.filter(comment => comment.action === chosen.action).map(comment => comment.id)
+        };
+      }
+
+      function maybeDecide() {
+        const now = Date.now();
+        if (comments.length < 3 || now - lastDecisionAt < 10000) return;
+        const decision = chooseAction();
+        if (!decision) return;
+        lastDecisionAt = now;
+        const command = {
+          action: decision.action,
+          npc: 'AZUL',
+          reason: `Decisão fictícia com ${decision.count} comentários`,
+          commentIds: decision.commentIds
+        };
+        elements.decisionStatus.textContent = `Decisão fictícia enviada ao frame 1: ${decision.action}`;
+        if (window.parent !== window) {
+          window.parent.postMessage({ source: 'assistente', type: 'npc-command', command }, targetOrigin);
+        }
+        comments = [];
+        renderComments();
+      }
+
+      function addComment(comment) {
+        if (!comment || comment.fictional !== true || !allowedActions.includes(comment.action) || typeof comment.text !== 'string') return;
+        comments.push(comment);
+        if (comments.length > 30) comments = comments.slice(-30);
+        renderComments();
+        maybeDecide();
+      }
+
       function download(content, name, type) {
         const blob = new Blob([content], { type });
         const url = URL.createObjectURL(blob);
@@ -333,7 +413,17 @@
       });
 
       window.addEventListener('message', event => {
-        if (event.source !== window.parent || event.data?.source !== 'labirinto-idle') return;
+        if (event.source !== window.parent) return;
+        if (event.data?.source === 'visitantes' && event.data.type === 'comment') {
+          addComment(event.data.comment);
+          return;
+        }
+        if (event.data?.source === 'visitantes' && event.data.type === 'snapshot' && Array.isArray(event.data.comments)) {
+          comments = event.data.comments;
+          renderComments();
+          return;
+        }
+        if (event.data?.source !== 'labirinto-idle') return;
         if (event.data.type === 'entry' && event.data.entry) mergeEntries([event.data.entry]);
         if (event.data.type === 'snapshot' && Array.isArray(event.data.entries)) mergeEntries(event.data.entries);
         render();
@@ -341,6 +431,7 @@
 
       requestLog();
       render();
+      renderComments();
     })();
   </script>
 </body>

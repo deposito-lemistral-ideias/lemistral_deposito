@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Labirinto Freeware + Assistente de NPCs</title>
+  <title>Labirinto Freeware + Agregador de Visitantes</title>
   <style>
     :root {
       color-scheme: dark;
@@ -44,7 +44,7 @@
       justify-content: space-between;
       gap: 18px;
       width: 100%;
-      max-width: 1600px;
+      max-width: 1800px;
       margin: 0 auto;
       padding: 14px 18px;
     }
@@ -96,10 +96,10 @@
     main {
       display: grid;
       flex: 1 1 auto;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
       width: 100%;
-      max-width: 1600px;
+      max-width: 1800px;
       min-height: 0;
       margin: 0 auto;
       padding: 12px;
@@ -150,7 +150,7 @@
       background: #0b1020;
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 1200px) {
       body {
         overflow: auto;
       }
@@ -166,7 +166,7 @@
 
       main {
         grid-template-columns: 1fr;
-        grid-template-rows: repeat(2, minmax(70vh, auto));
+        grid-template-rows: repeat(3, minmax(70vh, auto));
       }
 
       .frame-panel {
@@ -180,15 +180,15 @@
     <div class="header-content">
       <div class="header-copy">
         <div class="eyebrow">PROTÓTIPO AGREGADOR</div>
-        <h1>Labirinto Freeware + Relatório do Frame 1</h1>
-        <p>O jogo idle e o relatório real de eventos funcionando lado a lado.</p>
+        <h1>Labirinto Freeware + Agregador de Visitantes</h1>
+        <p>Jogo, relatório real e comentários fictícios de espectadores/NPCs virtuais.</p>
       </div>
       <nav class="legacy-links" aria-label="Outros protótipos">
-        <a href="jogos/labirinto-sistemico.html" target="_blank" rel="noopener noreferrer">Original</a>
-        <a href="jogos/labirinto-sistemico-refinado.html" target="_blank" rel="noopener noreferrer">Refinada</a>
-        <a href="jogos/c%C3%B3dices-3d-labirinto-de-eletrozerax-webgl.html" target="_blank" rel="noopener noreferrer">Quiz GitHub</a>
-        <a href="jogos/expedi_o_tri_dica_lo_fi_certificados_tls.html" target="_blank" rel="noopener noreferrer">Expedição TLS</a>
-        <a href="jogos/expedi_o_tri_dica_lo_fi_mosaico_s_f_t_v_4_npc.html" target="_blank" rel="noopener noreferrer">Expedição Mosaico</a>
+        <a href="labirinto-sistemico.html" target="_blank" rel="noopener noreferrer">Original</a>
+        <a href="labirinto-sistemico-refinado.html" target="_blank" rel="noopener noreferrer">Refinada</a>
+        <a href="c%C3%B3dices-3d-labirinto-de-eletrozerax-webgl.html" target="_blank" rel="noopener noreferrer">Quiz GitHub</a>
+        <a href="expedi_o_tri_dica_lo_fi_certificados_tls.html" target="_blank" rel="noopener noreferrer">Expedição TLS</a>
+        <a href="expedi_o_tri_dica_lo_fi_mosaico_s_f_t_v_4_npc.html" target="_blank" rel="noopener noreferrer">Expedição Mosaico</a>
       </nav>
     </div>
   </header>
@@ -197,26 +197,38 @@
     <section class="frame-panel" aria-labelledby="game-frame-title">
       <div class="frame-header">
         <h2 id="game-frame-title">Frame 1 · Jogo freeware</h2>
-        <span>idle automático · loop infinito</span>
+        <span>idle automático · recebe comandos de NPC</span>
       </div>
       <iframe
         id="frame-jogo"
-        src="jogos/labirinto-sistemico-idle.html"
+        src="labirinto-sistemico-idle.html"
         title="Labirinto Sistêmico Idle — jogo freeware"
         allow="autoplay; fullscreen"
         allowfullscreen
       ></iframe>
     </section>
 
-    <section class="frame-panel" aria-labelledby="assistant-frame-title">
+    <section class="frame-panel" aria-labelledby="report-frame-title">
       <div class="frame-header">
-        <h2 id="assistant-frame-title">Frame 2 · Relatório do Frame 1</h2>
-        <span>eventos reais · JSON e JSONL</span>
+        <h2 id="report-frame-title">Frame 2 · Relatório e decisão fictícia</h2>
+        <span>logs reais + comentários dos visitantes</span>
       </div>
       <iframe
         id="frame-assistente"
-        src="jogos/assistente-npc.html"
-        title="Relatório de eventos do jogo no frame 1"
+        src="assistente-npc.html"
+        title="Relatório do frame 1 e decisão fictícia baseada em comentários"
+      ></iframe>
+    </section>
+
+    <section class="frame-panel" aria-labelledby="viewer-frame-title">
+      <div class="frame-header">
+        <h2 id="viewer-frame-title">Frame 3 · Visitantes fictícios</h2>
+        <span>NPCs virtuais · comentários simulados</span>
+      </div>
+      <iframe
+        id="frame-visitantes"
+        src="visitantes.html"
+        title="Simulação fictícia de espectadores e NPCs virtuais"
       ></iframe>
     </section>
   </main>
@@ -224,7 +236,9 @@
     (() => {
       const gameFrame = document.getElementById('frame-jogo');
       const reportFrame = document.getElementById('frame-assistente');
+      const viewerFrame = document.getElementById('frame-visitantes');
       const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
+      const allowedActions = ['seguir', 'esperar', 'coletar', 'recuar'];
       let gameEntries = [];
 
       function mergeEntries(incoming) {
@@ -243,6 +257,19 @@
           if (event.data.type === 'entry' && event.data.entry) mergeEntries([event.data.entry]);
           if (event.data.type === 'snapshot' && Array.isArray(event.data.entries)) mergeEntries(event.data.entries);
           forwardToReport(event.data);
+          return;
+        }
+
+        if (event.source === viewerFrame.contentWindow && event.data?.source === 'visitantes' && event.data.type === 'comment') {
+          forwardToReport(event.data);
+          return;
+        }
+
+        if (event.source === reportFrame.contentWindow && event.data?.source === 'assistente' && event.data.type === 'npc-command') {
+          const command = event.data.command;
+          if (command && allowedActions.includes(command.action) && typeof command.npc === 'string' && gameFrame.contentWindow) {
+            gameFrame.contentWindow.postMessage({ source: 'index', type: 'npc-command', command }, targetOrigin);
+          }
           return;
         }
 
